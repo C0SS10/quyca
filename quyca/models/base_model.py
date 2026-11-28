@@ -89,7 +89,7 @@ class ExternalUrl(BaseModel):
 
 class Name(BaseModel):
     name: str | None
-    lang: str | None
+    lang: str | None = None
     source: str | None
     provenance: str | None = None
 
