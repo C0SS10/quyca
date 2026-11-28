@@ -167,9 +167,9 @@ FILTER_STAGES: dict[str, list[dict]] = {
         {"$project": {"_id": 0, "min_authors": 1, "max_authors": 1}},
     ],
     "status": [
-        {"$project": {"open_access.open_access_status": 1}},
-        {"$match": {"open_access.open_access_status": {"$ne": None}}},
-        {"$group": {"_id": "$open_access.open_access_status", "count": {"$sum": 1}}},
+        {"$project": {"open_access.open_access_status.value": 1}},
+        # Works without a status count as "unknown", the same works that `status=unknown` returns.
+        {"$group": {"_id": {"$ifNull": ["$open_access.open_access_status.value", "unknown"]}, "count": {"$sum": 1}}},
         {"$sort": {"count": -1}},
     ],
     "countries": [
@@ -335,13 +335,14 @@ def set_status_filters(pipeline: list, status: str | None) -> None:
     if not status:
         return
     match_filters: list[dict[str, Any]] = []
+    field = "open_access.open_access_status.value"
     for single_status in status.split(","):
         if single_status == "unknown":
-            match_filters.append({"open_access.open_access_status": None})
+            match_filters.append({field: {"$in": [None, "unknown"]}})
         elif single_status == "open":
-            match_filters.append({"open_access.open_access_status": {"$nin": [None, "closed"]}})
+            match_filters.append({field: {"$nin": [None, "closed", "unknown"]}})
         else:
-            match_filters.append({"open_access.open_access_status": single_status})
+            match_filters.append({field: single_status})
     pipeline += [{"$match": {"$or": match_filters}}]
 
 
