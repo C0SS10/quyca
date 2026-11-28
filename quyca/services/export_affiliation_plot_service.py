@@ -209,25 +209,7 @@ def export_annual_apc_expenses(
     affiliation_id: str,
     query_params: QueryParams,
 ) -> Iterable[Any]:
-    pipeline_params = {
-        "project": [
-            "source.id",
-            "source.name",
-            "source.apc",
-            "year_published",
-            "authors.affiliations.addresses.country_code",
-            "types",
-            "year_published",
-            "open_access.open_access_status",
-            "subjects",
-            "primary_topic.id",
-            "authors.ranking",
-        ],
-        "match": {
-            "source.apc.charges": {"$exists": True, "$ne": None},
-            "source.apc.currency": {"$exists": True, "$ne": None},
-        },
-    }
+    pipeline_params = affiliation_plot_service.ANNUAL_APC_PIPELINE_PARAMS
     return work_repository.get_works_by_affiliation(affiliation_id, query_params, pipeline_params)
 
 
