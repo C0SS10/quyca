@@ -1,4 +1,5 @@
 from unittest.mock import MagicMock, patch
+import mongomock
 import pytest
 from quyca.jobs import refresh_filters
 from quyca.models.base_model import QueryParams
@@ -20,6 +21,39 @@ def test_a_doi_search_keeps_the_other_filters():
 
     assert pipeline[0] == {"$match": {"doi": "https://doi.org/10.18316/2318-8081.15.1"}}
     assert len(pipeline) == 2
+
+
+@pytest.mark.parametrize(
+    "status, match",
+    [
+        ("gold", {"open_access.open_access_status.value": "gold"}),
+        ("open", {"open_access.open_access_status.value": {"$nin": [None, "closed", "unknown"]}}),
+        ("unknown", {"open_access.open_access_status.value": {"$in": [None, "unknown"]}}),
+    ],
+)
+def test_the_status_filter_reads_the_value_kahi_stores(status, match):
+    pipeline: list = []
+
+    repository.set_status_filters(pipeline, status)
+
+    assert pipeline == [{"$match": {"$or": [match]}}]
+
+
+def test_the_status_facet_counts_works_without_status_as_unknown():
+    works = mongomock.MongoClient().db.works
+    works.insert_many(
+        [
+            {"open_access": {"open_access_status": {"value": "gold", "source": "openalex"}}},
+            {"open_access": {"open_access_status": {"value": "unknown", "source": "openalex"}}},
+            {"open_access": {}},
+            {},
+        ]
+    )
+
+    assert list(works.aggregate(repository.FILTER_STAGES["status"])) == [
+        {"_id": "unknown", "count": 3},
+        {"_id": "gold", "count": 1},
+    ]
 
 
 def test_global_filters_are_read_from_the_filters_collection(database):

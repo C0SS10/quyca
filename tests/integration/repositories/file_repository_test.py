@@ -1,7 +1,9 @@
 """Guardado de archivos subidos: primero Drive (falso aquí) y, si falla, el almacenamiento local de la prueba."""
 
 import io
+from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -71,6 +73,22 @@ def test_falls_back_to_local_storage_when_drive_fails(app: Flask) -> None:
     saved = Path(result["path"])
     assert saved.parent == Path(app.config["LOCAL_STORAGE_PATH"]) / "scienti" / f"{ROR_ID}_Universidad-de-Antioquia"
     assert saved.read_bytes() == b"contenido"
+
+
+def test_a_drive_failure_is_logged_before_the_local_fallback(app: Flask, caplog: pytest.LogCaptureFixture) -> None:
+    _save(app, _file())
+
+    assert "Drive" in caplog.text
+
+
+def test_two_uploads_in_the_same_minute_keep_both_files(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    times = iter([datetime(2026, 11, 28, 10, 5, 1), datetime(2026, 11, 28, 10, 5, 40)])
+    monkeypatch.setattr(file_repository, "datetime", SimpleNamespace(now=lambda tz=None: next(times)))
+
+    first = _save(app, _file(b"primero"))
+    _save(app, _file(b"segundo"))
+
+    assert Path(first["path"]).read_bytes() == b"primero"
 
 
 def test_reports_a_failure_when_no_storage_works(app: Flask) -> None:
