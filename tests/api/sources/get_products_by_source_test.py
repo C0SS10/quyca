@@ -164,12 +164,13 @@ def test_get_source_products_sorting(client: FlaskClient, sort_param: str) -> No
     assert isinstance(data["data"], list)
 
 
-def test_get_source_products_invalid_object_id(client: FlaskClient) -> None:
-    invalid_id = "invalid_id_123"
-    response = client.get(f"/source/{invalid_id}/products?max=10&page=1")
+def test_get_source_products_of_an_unknown_source_is_empty(client: FlaskClient) -> None:
+    # Any text can be a persistent id (an ISSN, an OpenAlex id...), so an unknown one has no products, like a person.
+    response = client.get("/source/invalid_id_123/products?max=10&page=1")
 
-    assert response.status_code == 400
-    assert response.get_json() == {"error": "Invalid id 'invalid_id_123'."}
+    assert response.status_code == 200
+    assert response.get_json()["data"] == []
+    assert response.get_json()["meta"]["count"] == 0
 
 
 def test_get_source_products_without_params(client: FlaskClient) -> None:
