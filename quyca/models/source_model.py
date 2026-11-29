@@ -46,7 +46,7 @@ class OpenAccessStatus(BaseModel):
 class Source(BaseModel):
     model_config = ConfigDict(json_encoders={ObjectId: str})
 
-    id: PyObjectId = Field(alias="_id")
+    id: str | PyObjectId = Field(alias="_id")
     abbreviations: list[str] | None = None
     addresses: list | None = None
     affiliation_names: list[Name] | None = None
