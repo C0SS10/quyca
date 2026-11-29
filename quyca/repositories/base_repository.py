@@ -4,12 +4,9 @@ from bson import ObjectId
 from pymongo.collection import Collection
 
 from quyca.constants.institutions import institutions_list
-from quyca.exceptions import InvalidParamException
 from quyca.models.base_model import QueryParams
 
 DOI_URL = "https://doi.org/"
-# The whole search text is the candidate, so "10.<registrant>/<suffix>" without spaces is enough: no title looks like
-# that. Crossref's stricter regex is meant to find where a DOI ends inside free text, and rejects some valid DOIs.
 _DOI_RE = re.compile(r"^10\.\d{4,9}/\S+$")
 
 
@@ -32,13 +29,6 @@ def works_search_match(keywords: str | None) -> list[dict]:
     if _DOI_RE.match(doi.removeprefix(DOI_URL)):
         return [{"$match": {"doi": doi}}]
     return text_search_match(keywords)
-
-
-def to_object_id(value: str) -> ObjectId:
-    """Ids that come in the URL; a malformed one answers 400 instead of failing inside Mongo's driver."""
-    if not ObjectId.is_valid(value):
-        raise InvalidParamException(f"Invalid id '{value}'.")
-    return ObjectId(value)
 
 
 def id_match(value: str) -> str | dict:
