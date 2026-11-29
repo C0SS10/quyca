@@ -473,7 +473,7 @@ def get_coauthorship_by_colombian_department_map_by_person(person_id: str, query
 
 def get_annual_scimago_quartile_by_source(source_id: str) -> CommandCursor:
     pipeline: List[Dict[str, Any]] = [
-        {"$match": {"_id": base_repository.to_object_id(source_id)}},
+        {"$match": {"_id": base_repository.id_match(source_id)}},
         {"$project": {"ranking.from_date": 1, "ranking.rank": 1, "ranking.source": 1}},
         {"$unwind": "$ranking"},
         {"$match": {"ranking.source": {"$in": ["scimago Best Quartile", "Scimago Best Quartile"]}}},
