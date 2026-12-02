@@ -26,8 +26,8 @@ def require_observatory_service() -> tuple[Response, int] | None:
     return None
 
 
-@observatory_router.route("/<slug>/boards/<int:board>/bundle", methods=["GET"])
-def get_bundle(slug: str, board: int) -> Response:
+@observatory_router.route("/<slug>/boards/<board>/bundle", methods=["GET"])
+def get_bundle(slug: str, board: str) -> Response:
     bundle = observatory_service.get_bundle(slug, board)
     headers = {
         "ETag": bundle["etag"],

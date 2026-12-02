@@ -9,8 +9,14 @@ SLUG_ALIASES = {
     "vri-udea": CANONICAL_SLUG
 }  # the previous slug keeps answering the same, so clients can migrate in any order
 OBSERVATORIES = {
-    CANONICAL_SLUG: (1, 2, 3)
-}  # slug -> boards ("Masa crítica temática", "Colaboración, redes y hélices", "Capacidades de base UdeA")
+    CANONICAL_SLUG: ("1", "2", "3", "agendas")
+}  # slug -> boards: "Masa crítica temática", "Colaboración, redes y hélices", "Capacidades de base UdeA" and "Agendas y capacidades"
+BOARD_NUMBERS = {
+    "1": 1,
+    "2": 2,
+    "3": 3,
+    "agendas": 4,
+}  # the path segment -> `board` of obs_bundle: the boards 1 to 3 keep their numbers and the agendas board is stored as 4 (02 §3.13)
 NOT_FOUND_MESSAGE = "El observatorio o el tablero no existe."
 NOT_LOADED_MESSAGE = "Los datos del observatorio aún no están cargados."
 MONTHS = [
@@ -29,11 +35,14 @@ MONTHS = [
 ]
 
 
-def get_bundle(slug: str, board: int) -> dict:
-    """The bundle of a board for the HTTP layer: its ETag and the gzip bytes. 404 for an unknown observatory or board."""
+def get_bundle(slug: str, board: str) -> dict:
+    """The bundle of a board for the HTTP layer: its ETag and the gzip bytes. 404 for an unknown observatory or board.
+
+    `board` is the segment of the path: "1", "2", "3" or "agendas" (stored as board 4).
+    """
     if board not in OBSERVATORIES.get(_resolve_slug(slug), ()):
         raise NotEntityException(NOT_FOUND_MESSAGE)
-    bundle = observatory_repository.get_bundle(board)
+    bundle = observatory_repository.get_bundle(BOARD_NUMBERS[board])
     if bundle is None:
         raise ObservatoryNotLoadedException(NOT_LOADED_MESSAGE)
     return {
