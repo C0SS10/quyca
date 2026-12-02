@@ -138,7 +138,7 @@ def parse_status_filter(status: list) -> list:
     for oa_status in status:
         count = oa_status.get("count", 0)
 
-        if not oa_status.get("_id"):
+        if oa_status.get("_id") in (None, "", "unknown"):
             statuses.append({"value": "unknown", "title": "Sin información", "count": count})
         elif oa_status.get("_id") != "closed":
             open_children.append(

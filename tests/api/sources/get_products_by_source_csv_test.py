@@ -2,7 +2,6 @@ import pytest
 from flask.testing import FlaskClient
 import csv
 import io
-from bson import ObjectId
 from quyca.clients.mongo import database
 
 random_source_with_products = database["sources"].find_one(
@@ -56,7 +55,7 @@ def test_get_source_products_csv_has_data(client: FlaskClient) -> None:
     csv_reader = csv.reader(io.StringIO(csv_content))
     rows = list(csv_reader)
 
-    source = database["sources"].find_one({"_id": ObjectId(random_source_id)})
+    source = database["sources"].find_one({"_id": random_source_id})
     if source and source.get("products_count", 0) > 0:
         assert len(rows) > 1, "El CSV debería tener datos además del header"
 
@@ -79,11 +78,11 @@ def test_get_source_products_csv_common_columns(client: FlaskClient) -> None:
         assert len(matching) > 0, f"Debería existir una columna relacionada con '{column}'"
 
 
-def test_get_source_products_csv_invalid_object_id(client: FlaskClient) -> None:
-    invalid_id = "invalid_id_123"
-    response = client.get(f"/source/{invalid_id}/products/csv")
+def test_get_source_products_csv_of_an_unknown_source_has_no_rows(client: FlaskClient) -> None:
+    response = client.get("/source/invalid_id_123/products/csv")
 
-    assert response.status_code in [400, 404]
+    assert response.status_code == 200
+    assert list(csv.reader(io.StringIO(response.data.decode("utf-8"))))[1:] == []
 
 
 def test_get_source_products_csv_encoding(client: FlaskClient) -> None:

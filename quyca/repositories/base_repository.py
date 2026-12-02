@@ -4,12 +4,9 @@ from bson import ObjectId
 from pymongo.collection import Collection
 
 from quyca.constants.institutions import institutions_list
-from quyca.exceptions import InvalidParamException
 from quyca.models.base_model import QueryParams
 
 DOI_URL = "https://doi.org/"
-# The whole search text is the candidate, so "10.<registrant>/<suffix>" without spaces is enough: no title looks like
-# that. Crossref's stricter regex is meant to find where a DOI ends inside free text, and rejects some valid DOIs.
 _DOI_RE = re.compile(r"^10\.\d{4,9}/\S+$")
 
 
@@ -34,11 +31,9 @@ def works_search_match(keywords: str | None) -> list[dict]:
     return text_search_match(keywords)
 
 
-def to_object_id(value: str) -> ObjectId:
-    """Ids that come in the URL; a malformed one answers 400 instead of failing inside Mongo's driver."""
-    if not ObjectId.is_valid(value):
-        raise InvalidParamException(f"Invalid id '{value}'.")
-    return ObjectId(value)
+def id_match(value: str) -> str | dict:
+    """`_id` that comes in the URL: a string, or an ObjectId in documents loaded before ids became strings."""
+    return {"$in": [value, ObjectId(value)]} if ObjectId.is_valid(value) else value
 
 
 def affiliation_match(affiliation_id: str, affiliation_type: str) -> dict:
@@ -85,6 +80,20 @@ def set_project(pipeline: list, project: list | dict | None) -> None:
         return
 
     pipeline.append({"$project": {"_id": 1, **{p: 1 for p in project}}})
+
+
+def latest_source_h_index() -> dict:
+    """A source keeps one Scimago h-index per year in `ranking`, not always in order; this is the latest one, so a
+    journal that left Scimago keeps its last h-index (the one its profile shows)."""
+    rows = {
+        "$filter": {
+            "input": {"$ifNull": ["$ranking", []]},
+            "as": "r",
+            "cond": {"$eq": ["$$r.source", "scimago hindex"]},
+        }
+    }
+    latest = {"$first": {"$sortArray": {"input": rows, "sortBy": {"to_date": -1}}}}
+    return {"$let": {"vars": {"latest": latest}, "in": "$$latest.rank"}}
 
 
 def set_sort(pipeline: list, sort: str | None, collection: str | None = None) -> None:
@@ -268,6 +277,8 @@ def set_sort(pipeline: list, sort: str | None, collection: str | None = None) ->
     elif sort_field == "products":
         sort_field = "products_count"
     elif sort_field == "h":
+        if collection == "sources":
+            pipeline.append({"$addFields": {"h_index": latest_source_h_index()}})
         sort_field = "h_index"
     elif sort_field == "h5":
         sort_field = "h5_index"

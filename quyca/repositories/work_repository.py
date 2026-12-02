@@ -16,6 +16,8 @@ def get_work_by_id(work_id: str, pipeline_params: dict | None = None) -> Work:
     pipeline = [{"$match": {"_id": work_id}}]
     set_issn_to_pipeline(pipeline)
     base_repository.set_project(pipeline, (pipeline_params or {}).get("project"))
+    if authors_limit := (pipeline_params or {}).get("authors_limit"):
+        base_repository.set_authors_limit(pipeline, authors_limit)
 
     cursor = database["works"].aggregate(pipeline)
     work = next(cursor, None)
@@ -75,7 +77,7 @@ def get_works_available_filters_by_person(person_id: str, query_params: QueryPar
 
 def get_works_by_source(source_id: str, query_params: QueryParams, pipeline_params: dict | None = None) -> Generator:
     return _get_works(
-        _works_match({"source.id": base_repository.to_object_id(source_id)}, query_params),
+        _works_match({"source.id": base_repository.id_match(source_id)}, query_params),
         query_params,
         pipeline_params,
     )
@@ -83,13 +85,13 @@ def get_works_by_source(source_id: str, query_params: QueryParams, pipeline_para
 
 def get_works_count_by_source(source_id: str, query_params: QueryParams) -> int:
     return base_repository.count(
-        database["works"], _works_match({"source.id": base_repository.to_object_id(source_id)}, query_params)
+        database["works"], _works_match({"source.id": base_repository.id_match(source_id)}, query_params)
     )
 
 
 def get_works_available_filters_by_source(source_id: str, query_params: QueryParams) -> dict:
     return compute_works_available_filters(
-        _works_match({"source.id": base_repository.to_object_id(source_id)}, query_params)
+        _works_match({"source.id": base_repository.id_match(source_id)}, query_params)
     )
 
 

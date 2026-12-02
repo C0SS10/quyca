@@ -41,7 +41,7 @@ def get_affiliation_plot(affiliation_id: str, affiliation_type: str, query_param
         return RELATION_PLOT_PARSERS[metric](get_relation_plot_data(affiliation_id, affiliation_type, query_params))
 
     func: Callable[[str, QueryParams], dict[str, Any] | None] | None = globals().get(f"plot_{plot_type}")
-    if func is None:
+    if not callable(func):
         raise InvalidParamException(f"The plot '{plot_type}' is not available for affiliation '{affiliation_type}'.")
 
     result = func(affiliation_id, query_params)
@@ -187,25 +187,16 @@ def plot_institutional_coauthorship_network(affiliation_id: str, query_params: Q
     return network_parser.parse_institutional_coauthorship_network(data)
 
 
+# Shared with its CSV export. Only what the sum reads: every work of the affiliation goes through Pydantic.
+ANNUAL_APC_PIPELINE_PARAMS = {
+    "project": ["source.apc", "year_published"],
+    "match": {
+        "source.apc.charges": {"$exists": True, "$ne": None},
+        "source.apc.currency": {"$exists": True, "$ne": None},
+    },
+}
+
+
 def plot_annual_apc_expenses(affiliation_id: str, query_params: QueryParams) -> dict:
-    pipeline_params = {
-        "project": [
-            "source.id",
-            "source.name",
-            "source.apc",
-            "year_published",
-            "authors.affiliations.addresses.country_code",
-            "types",
-            "year_published",
-            "open_access.open_access_status",
-            "subjects",
-            "primary_topic.id",
-            "authors.ranking",
-        ],
-        "match": {
-            "source.apc.charges": {"$exists": True, "$ne": None},
-            "source.apc.currency": {"$exists": True, "$ne": None},
-        },
-    }
-    works = work_repository.get_works_by_affiliation(affiliation_id, query_params, pipeline_params)
+    works = work_repository.get_works_by_affiliation(affiliation_id, query_params, ANNUAL_APC_PIPELINE_PARAMS)
     return bar_parser.parse_annual_apc_expenses(works)

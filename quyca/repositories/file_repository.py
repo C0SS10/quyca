@@ -27,7 +27,7 @@ def save_file(
     filename_prefix: str = "",
 ) -> dict[str, Any]:
     """Saves the file temporarily, uploads it to Drive, and falls back to local storage."""
-    timestamp = datetime.now(ZoneInfo("America/Bogota")).strftime("%Y-%m-%d_%H:%M")
+    timestamp = datetime.now(ZoneInfo("America/Bogota")).strftime("%Y-%m-%d_%H:%M:%S")
     filename = file.filename or ""
     original_ext = os.path.splitext(filename)[1].lower()
     safe_ror_id, safe_institution = _path_safe(ror_id), _path_safe(institution)
@@ -54,6 +54,8 @@ def save_file(
             return {"success": True, "msg": f"Archivo {filename} guardado correctamente."}
 
         except Exception:
+            # The user is still told the file was saved, so this log (and Sentry) is the only sign Drive is down.
+            current_app.logger.exception(f"Drive upload of {filename} failed, saving it locally")
             try:
                 local_base = current_app.config.get("LOCAL_STORAGE_PATH")
                 if not local_base:

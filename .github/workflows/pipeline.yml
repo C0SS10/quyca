@@ -34,10 +34,14 @@ jobs:
           --remove-duplicate-keys --ignore-init-module-import --check .
       - name: Run mypy static analyzer
         run: poetry run mypy ./quyca/
+      # unit + integration; tests/api needs the dev Mongo and Elasticsearch.
+      - name: Run tests
+        run: poetry run pytest
 
+  # Forks have no SSH_PASS secret: deploying from them always fails.
   deploy-dev:
     needs: [tests]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    if: github.repository == 'colav/quyca' && github.event_name == 'push' && github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
     steps:
       - name: Install sshpass
@@ -47,7 +51,7 @@ jobs:
 
   deploy-prod:
     needs: [tests]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.repository == 'colav/quyca' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Install sshpass

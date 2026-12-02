@@ -39,6 +39,13 @@ class OpenAccess(BaseModel):
     url: str | None = None
     has_repository_fulltext: bool | None = None
 
+    @field_validator("open_access_status", mode="before")
+    @classmethod
+    def status_value(cls: type, value: Any) -> Any:
+        """kahi stores {"value", "source"} since nov-2026 (a plain text before); "unknown" means no information."""
+        status = value.get("value") if isinstance(value, dict) else value
+        return None if status == "unknown" else status
+
 
 class CitationByYear(BaseModel):
     cited_by_count: int | None
