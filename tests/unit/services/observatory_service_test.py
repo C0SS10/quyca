@@ -60,6 +60,22 @@ def test_an_unknown_observatory_or_board_is_not_found(repository: MagicMock, slu
     repository.get_bundle.assert_not_called()
 
 
+@pytest.mark.parametrize("segment, stored_board", [("1", 1), ("2", 2), ("3", 3), ("agendas", 4)])
+def test_each_path_segment_reads_its_stored_board(repository: MagicMock, segment: str, stored_board: int) -> None:
+    observatory_service.get_bundle("atlas-udea", segment)
+
+    repository.get_bundle.assert_called_once_with(stored_board)
+
+
+@pytest.mark.parametrize("board", ["", "5", "AGENDAS", "agendas ", "__class__", "None"])
+def test_an_unknown_board_of_a_known_observatory_is_not_found_not_a_server_error(
+    repository: MagicMock, board: str
+) -> None:
+    with pytest.raises(NotEntityException, match="El observatorio o el tablero no existe"):
+        observatory_service.get_bundle("atlas-udea", board)
+    repository.get_bundle.assert_not_called()
+
+
 def test_a_board_without_data_is_not_loaded(repository: MagicMock) -> None:
     repository.get_bundle.return_value = None
     repository.get_cut.return_value = None
