@@ -46,17 +46,33 @@ def repository(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 
 
 def test_the_etag_joins_the_load_and_a_short_hash(repository: MagicMock) -> None:
-    bundle = observatory_service.get_bundle("vri-udea", 3)
+    bundle = observatory_service.get_bundle("vri-udea", "3")
 
     assert bundle["etag"] == '"20261104-0123456789ab"'
     assert bundle["gzip"] == PAYLOAD
     assert observatory_service.gunzip(bundle["gzip"]) == b'{"ok": true}'
 
 
-@pytest.mark.parametrize("slug, board", [("otro", 1), ("vri-udea", 0), ("vri-udea", 4)])
-def test_an_unknown_observatory_or_board_is_not_found(repository: MagicMock, slug: str, board: int) -> None:
+@pytest.mark.parametrize("slug, board", [("otro", "1"), ("vri-udea", "0"), ("vri-udea", "4"), ("vri-udea", "agenda")])
+def test_an_unknown_observatory_or_board_is_not_found(repository: MagicMock, slug: str, board: str) -> None:
     with pytest.raises(NotEntityException, match="El observatorio o el tablero no existe"):
         observatory_service.get_bundle(slug, board)
+    repository.get_bundle.assert_not_called()
+
+
+@pytest.mark.parametrize("segment, stored_board", [("1", 1), ("2", 2), ("3", 3), ("agendas", 4)])
+def test_each_path_segment_reads_its_stored_board(repository: MagicMock, segment: str, stored_board: int) -> None:
+    observatory_service.get_bundle("atlas-udea", segment)
+
+    repository.get_bundle.assert_called_once_with(stored_board)
+
+
+@pytest.mark.parametrize("board", ["", "5", "AGENDAS", "agendas ", "__class__", "None"])
+def test_an_unknown_board_of_a_known_observatory_is_not_found_not_a_server_error(
+    repository: MagicMock, board: str
+) -> None:
+    with pytest.raises(NotEntityException, match="El observatorio o el tablero no existe"):
+        observatory_service.get_bundle("atlas-udea", board)
     repository.get_bundle.assert_not_called()
 
 
@@ -65,7 +81,7 @@ def test_a_board_without_data_is_not_loaded(repository: MagicMock) -> None:
     repository.get_cut.return_value = None
 
     with pytest.raises(ObservatoryNotLoadedException):
-        observatory_service.get_bundle("vri-udea", 1)
+        observatory_service.get_bundle("vri-udea", "1")
     with pytest.raises(ObservatoryNotLoadedException):
         observatory_service.get_cut("vri-udea")
 
@@ -122,7 +138,7 @@ def test_a_load_without_sources_still_answers_the_cut(repository: MagicMock) -> 
 
 @pytest.mark.parametrize("slug", ["atlas-udea", "vri-udea"])
 def test_the_canonical_slug_and_its_alias_answer_the_same(repository: MagicMock, slug: str) -> None:
-    bundle = observatory_service.get_bundle(slug, 2)
+    bundle = observatory_service.get_bundle(slug, "2")
 
     assert bundle["etag"] == '"20261104-0123456789ab"'
     assert observatory_service.get_cut(slug)["texto"] == observatory_service.get_cut("atlas-udea")["texto"]
@@ -131,4 +147,19 @@ def test_the_canonical_slug_and_its_alias_answer_the_same(repository: MagicMock,
 @pytest.mark.parametrize("slug", ["atlas-udea", "vri-udea"])
 def test_both_slugs_reject_a_board_that_does_not_exist(repository: MagicMock, slug: str) -> None:
     with pytest.raises(NotEntityException):
-        observatory_service.get_bundle(slug, 4)
+        observatory_service.get_bundle(slug, "4")
+
+
+@pytest.mark.parametrize("slug", ["atlas-udea", "vri-udea"])
+def test_the_agendas_board_is_stored_as_board_4(repository: MagicMock, slug: str) -> None:
+    bundle = observatory_service.get_bundle(slug, "agendas")
+
+    repository.get_bundle.assert_called_once_with(4)
+    assert bundle["etag"] == '"20261104-0123456789ab"' and bundle["gzip"] == PAYLOAD
+
+
+@pytest.mark.parametrize("board, stored", [("1", 1), ("2", 2), ("3", 3)])
+def test_the_first_three_boards_keep_their_numbers(repository: MagicMock, board: str, stored: int) -> None:
+    observatory_service.get_bundle("atlas-udea", board)
+
+    repository.get_bundle.assert_called_once_with(stored)

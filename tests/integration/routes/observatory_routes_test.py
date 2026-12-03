@@ -84,6 +84,7 @@ def test_a_matching_if_none_match_answers_304_without_a_body(
     [
         "/observatories/otro/boards/1/bundle",
         "/observatories/vri-udea/boards/4/bundle",
+        "/observatories/vri-udea/boards/agenda/bundle",
         "/observatories/otro/cut",
     ],
 )
@@ -161,3 +162,19 @@ def test_both_slugs_serve_the_bundle_and_the_cut(client: FlaskClient, repository
 def test_an_unknown_slug_is_still_404(client: FlaskClient, repository: MagicMock) -> None:
     assert client.get("/observatories/otro/boards/1/bundle").status_code == 404
     assert client.get("/observatories/otro/cut").status_code == 404
+
+
+@pytest.mark.usefixtures("configured")
+@pytest.mark.parametrize("slug", ["atlas-udea", "vri-udea"])
+def test_the_agendas_board_is_served_like_the_other_boards(
+    client: FlaskClient, repository: MagicMock, slug: str
+) -> None:
+    response = client.get(f"/observatories/{slug}/boards/agendas/bundle", headers={"Accept-Encoding": "gzip"})
+
+    assert response.status_code == 200
+    assert response.headers["ETag"] == ETAG and response.headers["Content-Encoding"] == "gzip"
+    assert json.loads(gzip.decompress(response.data)) == BODY
+    repository.get_bundle.assert_called_with(4)
+    assert (
+        client.get(f"/observatories/{slug}/boards/agendas/bundle", headers={"If-None-Match": ETAG}).status_code == 304
+    )
