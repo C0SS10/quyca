@@ -241,6 +241,16 @@ class QueryParams(BaseModel):
         return self
 
 
+class Applicant(BaseModel):
+    """Patent holder; `id` is the affiliation `_id`, or None when the holder was not resolved (company or person)."""
+
+    id: str | None = None
+    name: str | None = None
+    types: list[Type] | None = None
+    source: str | None = None
+    provenance: str | None = None
+
+
 class Affiliation(BaseModel):
     model_config = ConfigDict(json_encoders={ObjectId: str})
 

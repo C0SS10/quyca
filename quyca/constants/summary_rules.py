@@ -76,6 +76,12 @@ PATENT_SUMMARY_FIELDS: list[str] = [
     "subjects",
     "external_ids",
     "external_urls",
+    "applicants",
+    "date_filed",
+    "year_filed",
+    "date_published",
+    "year_published",
+    "jurisdiction",
 ]
 
 PROJECT_SUMMARY_FIELDS: list[str] = [
