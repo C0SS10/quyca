@@ -32,6 +32,33 @@ def get_logos(affiliation_ids: Iterable[str]) -> dict[str, tuple[int, str]]:
     }
 
 
+def get_affiliation_tree_ids(affiliation_id: str) -> list[str]:
+    """The affiliation and every one that hangs from it by relations.id (faculties, departments, groups): the tree that
+    Kahi_impactu_post_cites_count follows for products_count and citations_count."""
+    pipeline: list[dict[str, Any]] = [
+        {"$match": {"_id": affiliation_id}},
+        {
+            "$graphLookup": {
+                "from": "affiliations",
+                "startWith": "$_id",
+                "connectFromField": "_id",
+                "connectToField": "relations.id",
+                "as": "descendants",
+                "maxDepth": 8,  # the same depth Kahi follows
+            }
+        },
+        {"$project": {"descendants._id": 1}},
+    ]
+    affiliation: dict[str, Any] = next(database["affiliations"].aggregate(pipeline), {"descendants": []})
+    descendants = [descendant["_id"] for descendant in affiliation["descendants"]]
+    return [affiliation_id, *[descendant for descendant in descendants if descendant != affiliation_id]]
+
+
+def build_works_affiliation_match(affiliation_id: str) -> dict:
+    """Works of the affiliation or of any affiliation under it, so that they add up to its products_count."""
+    return {"authors.affiliations.id": {"$in": get_affiliation_tree_ids(affiliation_id)}}
+
+
 def get_affiliations_by_parent(parent_id: str, affiliation_type: str) -> Generator[Affiliation, None, None]:
     """Affiliations of a type related to a parent, e.g. the faculties of an institution or the departments of a faculty."""
     pipeline: list[dict[str, Any]] = [{"$match": {"relations.id": parent_id, "types.type": affiliation_type}}]
