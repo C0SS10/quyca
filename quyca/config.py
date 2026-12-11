@@ -49,6 +49,25 @@ class Settings(BaseSettings):
     # Database that holds the observatory tables (obs_bundle, obs_corte). Empty means the same as CLICKHOUSE_DB.
     OBSERVATORY_DB: str = ""
 
+    # Table viewer (/datos, optional): read-only user of the relational mirror. Without KAHI_CH_HOST it answers 503.
+    KAHI_CH_HOST: str = ""
+    KAHI_CH_PORT: int = 8123
+    KAHI_CH_USER: str = ""
+    KAHI_CH_PASSWORD: SecretStr = SecretStr("")
+    KAHI_CH_DB: str = "kahi"
+    # Rows of a CSV download. Above DATOS_CSV_GRANDE_DESDE it is a large download that ClickHouse writes itself.
+    DATOS_CSV_MAX_ROWS: int = 1_000_000
+    DATOS_CSV_GRANDE_DESDE: int = 10_000
+    # Without KAHI_CH_DESCARGAS_USER no download goes above 1,000,000 rows, whatever is set here (the limit of KAHI_CH_USER).
+    # Related tables (child tables of a theme) and the size of any download, in bytes before compression (estimated).
+    DATOS_CSV_MAX_ROWS_HIJAS: int = 1_000_000
+    DATOS_CSV_MAX_BYTES: int = 300_000_000
+    # Optional user for the large downloads (longer limits); without it they run as KAHI_CH_USER.
+    KAHI_CH_DESCARGAS_USER: str = ""
+    KAHI_CH_DESCARGAS_PASSWORD: SecretStr = SecretStr("")
+    # IPs or networks (comma separated) of the servers whose X-Forwarded-For names the visitor, e.g. the web server.
+    TRUSTED_PROXIES: str = ""
+
     # Embeddings of the seed (optional): without them only the candidate routes answer 503.
     OLLAMA_URL: str = ""
     OLLAMA_MODEL: str = ""

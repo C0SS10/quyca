@@ -34,7 +34,7 @@ def parse_json_object(force: bool = False) -> dict:
     return data
 
 
-def file_response(content: Iterable[str] | bytes, filename: str, content_type: str) -> Response:
+def file_response(content: Iterable[str] | Iterable[bytes] | bytes, filename: str, content_type: str) -> Response:
     """Download response; a generator is streamed while it is produced."""
     return Response(
         content, content_type=content_type, headers={"Content-Disposition": f"attachment; filename={filename}"}

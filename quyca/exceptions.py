@@ -2,6 +2,19 @@ class ConflictException(Exception):
     """The change collides with existing data (the email or institution already has a user). HTTP 409."""
 
 
+class DatosException(Exception):
+    """Error of the table viewer: answered as {"error", "tipo"} with `status`; `extra` adds fields to the body."""
+
+    def __init__(
+        self, message: str, tipo: str, status: int, extra: dict | None = None, retry_after: int | None = None
+    ) -> None:
+        super().__init__(message)
+        self.tipo = tipo
+        self.status = status
+        self.extra = extra or {}
+        self.retry_after = retry_after
+
+
 class EmailDeliveryException(Exception):
     """The email with the credentials could not be sent, so nothing was saved. HTTP 502."""
 

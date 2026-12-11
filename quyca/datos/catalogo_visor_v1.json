@@ -1,0 +1,3040 @@
+{
+ "version": "1.10.1",
+ "fecha": "2026-12-08",
+ "fuente": "02 Diccionario de datos v0.1 (kahi_relational_ch, B3b)",
+ "api": "quyca: /datos/ (D-026, contrato 02 v1.3)",
+ "notas": [
+  "Solo las columnas listadas se muestran o filtran (lista blanca, D-022); quyca y el frontend la aplican.",
+  "ciarp no existe en el modelo (D-030).",
+  "v1.2 (D-038): todas las entidades menos Eventos. Cada tema define 'titulo' (columna raíz o enriquecida); las filas traen siempre la clave y 'title'.",
+  "filtro 'contiene': búsqueda de texto sin distinguir mayúsculas (positionCaseInsensitiveUTF8 con parámetro), mínimo 3 caracteres; las tildes cuentan.",
+  "'origen': la columna vive en una tabla hija; filtra con semi-join (clave IN (SELECT por FROM hija WHERE ...)) y sus facetas cuentan claves distintas.",
+  "'fuentes_permitidas': en el detalle solo salen filas con source en esa lista.",
+  "'enlazar.por_destino': nombre de la llave en la tabla enlazada cuando difiere de 'por'.",
+  "v1.2.1 (B9): proyectos usan source 'codigo' (SIIU) en vez de 'siiu'; 'fuentes_excluidas' oculta esas fuentes del detalle (nit en afiliaciones).",
+  "v1.3 (D-041): se agrega Eventos. El modelo no tiene fecha ni año del evento (date_held y year_held no se cargaron, B3b): no hay filtro por año.",
+  "v1.3.1 (D-042): 'patrones_permitidos' {fuente: regex}: de esa fuente solo salen los id que cumplen el patrón (match con parámetro en ClickHouse). Reemplaza la exclusión total de nit.",
+  "v1.3.2 (D-043): Eventos se presenta como participaciones (cada registro es una persona en un evento, B11); se oculta author_count y se ordena por event_id.",
+  "v1.4 (D-044): filtros por ubicación. 'origen.via' = tabla puente (dos niveles): clave IN (SELECT via.por FROM via.tabla WHERE via.col IN (SELECT origen.por FROM origen.tabla WHERE col …)). Sin faceta propia: 'opciones' dice de qué faceta de otro tema salen los valores. Productos también filtra por afiliación de un autor.",
+  "v1.5 (D-046): 'descargable' en cada tabla del detalle: se puede descargar en CSV con los mismos filtros del tema (filas de la tabla hija cuyos padres cumplen el filtro). Títulos, nombres y resúmenes no se descargan aparte. Productos agrega work_author_affiliations al detalle.",
+  "v1.5.1 (D-048): 'documentacion' lista los documentos públicos del repositorio colav/impactu (doc/datos) que el visor muestra en /datos. Los enlaces funcionan cuando el PR de documentación esté fusionado en main.",
+  "v1.5.2 (D-048 ajustada): la documentación pública es solo para usuarios de los datos; los enlaces apuntan a doc/datos de colav/impactu.",
+  "v1.5.3 (D-049): 'licencia' con nombre, enlace, texto de atribución y aviso de datos sensibles.",
+  "v1.5.4 (D-050): enlace al modelo relacional público; 'descargas_completas' vacío hasta que Federico confirme los archivos Parquet (pendiente 42).",
+  "v1.6 (D-053): 'incluir_dependencias' en filtros por afiliación: con el parámetro <col>__dependencias=true|false (por defecto el de 'por_defecto'), el filtro también acepta afiliaciones cuya relación apunta a la elegida (affiliation_relations.related_id). Personas gana filtro por afiliación.",
+  "v1.7 (D-054): 'selector' en columnas de ID: el visor ofrece listas desplegables con búsqueda por texto sobre otro tema (consulta /datos/{tema}?{texto}__contiene=…&fields=…&max=20&sort=…). 'variantes' crea un selector por tipo; todas escriben en el mismo parámetro (se combinan con O). 'filtros_no' usa el operador __no (NOT IN).",
+  "v1.7.1: se quita Lens de 'procedencia' (Luis: ImpactU no consume Lens). El valor 'lens' que aparece en data_sources y en patent_external_ids de patentes queda por explicar (pendiente 46).",
+  "v1.7.2: Lens vuelve a 'procedencia' como fuente de patentes (Federico, vía Luis, 17:15).",
+  "v1.7.3: Personas tiene incluir_dependencias en affiliation_id (pregunta de B19).",
+  "v1.8 (D-056): afiliaciones enriquece 'pertenece_a' (institución raíz) y los selectores de afiliación la muestran («Facultad de Medicina · Universidad de Antioquia · 14.913 productos»).",
+  "v1.9 (D-057): Productos sin filtro por fecha de publicación (queda el año) ni por DOI; 'Acceso abierto' es oa_status con todas las rutas en español ('valores': código en la base → etiqueta); is_open_access deja de filtrarse. 'valores' es genérico: el JSON y los filtros usan el código; el visor muestra la etiqueta; el CSV sale con la etiqueta.",
+  "v1.9.1 (D-058): sin filtro por ID ImpactU en ningún tema (la clave sigue en la tabla, el CSV y el detalle); los filtros booleanos usan 'valores' Sí/No/Sin información; toda faceta muestra el grupo «Sin información» para que la suma dé el total.",
+  "v1.10 (D-061): oa_status 'unknown' → «Desconocido»; Productos deja de filtrar por is_thesis (solo DSpace) y gana «Tipo de producto» (work_types con source = impactu; 'origen.condicion' fija columnas de la tabla hija). Las marcas 'ordenable' de B26 se incorporan en esta versión (B28 las conserva).",
+  "v1.10.1 (D-063): «Tipo de producto» sin faceta y con lista fija de opciones ('opciones_fijas', la completa backend con los 25 valores de B28); __null__ = Sin información."
+ ],
+ "temas": [
+  {
+   "id": "productos",
+   "etiqueta": "Productos",
+   "descripcion": "Artículos, libros, capítulos, tesis y demás productos de investigación integrados en ImpactU.",
+   "tabla": "works",
+   "clave": "work_id",
+   "orden_defecto": "-citations_count_openalex,work_id",
+   "columnas": [
+    {
+     "col": "work_id",
+     "etiqueta": "ID ImpactU",
+     "tipo": "id",
+     "filtro": "ninguno",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "year_published",
+     "ordenable": true,
+     "etiqueta": "Año de publicación",
+     "tipo": "entero",
+     "filtro": "rango",
+     "visible": true,
+     "facetas": true
+    },
+    {
+     "col": "date_published",
+     "etiqueta": "Fecha de publicación",
+     "tipo": "fecha",
+     "filtro": "ninguno",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "doi",
+     "ordenable": true,
+     "etiqueta": "DOI",
+     "tipo": "texto",
+     "filtro": "ninguno",
+     "visible": true,
+     "facetas": false
+    },
+    {
+     "col": "source_name",
+     "ordenable": true,
+     "etiqueta": "Revista o fuente",
+     "tipo": "texto",
+     "filtro": "ninguno",
+     "visible": true,
+     "facetas": false
+    },
+    {
+     "col": "source_id",
+     "etiqueta": "Revista o fuente",
+     "tipo": "id",
+     "filtro": "igual",
+     "visible": false,
+     "facetas": false,
+     "selector": {
+      "tema": "fuentes",
+      "valor": "source_id",
+      "texto": "name",
+      "orden": "-products_count",
+      "mostrar": [
+       "name",
+       "publisher_name"
+      ]
+     }
+    },
+    {
+     "col": "publisher_name",
+     "etiqueta": "Editorial",
+     "tipo": "texto",
+     "filtro": "ninguno",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "volume",
+     "etiqueta": "Volumen",
+     "tipo": "texto",
+     "filtro": "ninguno",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "issue",
+     "etiqueta": "Número",
+     "tipo": "texto",
+     "filtro": "ninguno",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "pages",
+     "etiqueta": "Páginas",
+     "tipo": "texto",
+     "filtro": "ninguno",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "book_title",
+     "etiqueta": "Título del libro",
+     "tipo": "texto",
+     "filtro": "ninguno",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "is_open_access",
+     "etiqueta": "Acceso abierto",
+     "tipo": "booleano",
+     "filtro": "ninguno",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "type",
+     "etiqueta": "Tipo de producto",
+     "tipo": "texto",
+     "filtro": "lista",
+     "visible": false,
+     "facetas": false,
+     "origen": {
+      "tabla": "work_types",
+      "por": "work_id",
+      "condicion": {
+       "source": "impactu"
+      }
+     },
+     "nota": "Clasificación de ImpactU. Sin faceta (3–7 s en frío, B28); las opciones salen de la lista fija del catálogo (D-063).",
+     "valores": {
+      "__null__": "Sin información"
+     },
+     "opciones_fijas": [
+      "Artículo de revista",
+      "Tesis de pregrado",
+      "Tesis de posgrado",
+      "Capítulo de libro",
+      "Resultado de conferencia",
+      "Libro",
+      "Otro",
+      "Documento de trabajo",
+      "Publicaciones editoriales no especializadas",
+      "Innovación y apropiación",
+      "Informe",
+      "Audiovisual",
+      "Conjunto de datos",
+      "Recursos electrónicos",
+      "Secuencia genética",
+      "Modelo",
+      "Código fuente",
+      "Norma",
+      "Variedad vegetal o animal",
+      "Proyecto",
+      "Producción artística",
+      "Investigación-creación",
+      "Material cartográfico",
+      "Documento legal",
+      "Programa de curso"
+     ]
+    },
+    {
+     "col": "oa_status",
+     "ordenable": true,
+     "etiqueta": "Acceso abierto",
+     "tipo": "texto",
+     "filtro": "lista",
+     "visible": true,
+     "facetas": true,
+     "valores": {
+      "gold": "Dorado",
+      "green": "Verde",
+      "hybrid": "Híbrido",
+      "bronze": "Bronce",
+      "diamond": "Diamante",
+      "closed": "Cerrado",
+      "__null__": "Sin información",
+      "unknown": "Desconocido"
+     },
+     "nota": "Ruta de acceso: dorado, verde, híbrido, bronce, diamante o cerrado (D-057)"
+    },
+    {
+     "col": "oa_url",
+     "etiqueta": "Enlace de acceso abierto",
+     "tipo": "texto",
+     "filtro": "ninguno",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "author_count",
+     "ordenable": true,
+     "etiqueta": "Número de autores",
+     "tipo": "entero",
+     "filtro": "rango",
+     "visible": true,
+     "facetas": false
+    },
+    {
+     "col": "citations_count_openalex",
+     "ordenable": true,
+     "etiqueta": "Citas (OpenAlex)",
+     "tipo": "entero",
+     "filtro": "rango",
+     "visible": true,
+     "facetas": false
+    },
+    {
+     "col": "citations_count_scholar",
+     "etiqueta": "Citas (Google Scholar)",
+     "tipo": "entero",
+     "filtro": "rango",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "references_count",
+     "etiqueta": "Referencias",
+     "tipo": "entero",
+     "filtro": "rango",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "is_thesis",
+     "etiqueta": "Es tesis",
+     "tipo": "booleano",
+     "filtro": "ninguno",
+     "visible": false,
+     "facetas": false,
+     "nota": "Solo se llena en productos de repositorios DSpace; para contar tesis use «Tipo de producto» (B25, D-061)"
+    },
+    {
+     "col": "apc_paid_value_usd",
+     "etiqueta": "APC pagado (USD)",
+     "tipo": "decimal",
+     "filtro": "rango",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "primary_topic_id",
+     "etiqueta": "Tópico principal",
+     "tipo": "id",
+     "filtro": "igual",
+     "visible": false,
+     "facetas": false,
+     "selector": {
+      "tema": "topicos",
+      "valor": "topic_id",
+      "texto": "name",
+      "orden": "name",
+      "mostrar": [
+       "name",
+       "field_name",
+       "domain_name"
+      ]
+     }
+    },
+    {
+     "col": "keywords",
+     "etiqueta": "Palabras clave",
+     "tipo": "lista",
+     "filtro": "ninguno",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "data_sources",
+     "etiqueta": "Fuentes de datos",
+     "tipo": "lista",
+     "filtro": "lista",
+     "visible": false,
+     "facetas": true
+    },
+    {
+     "col": "affiliation_id",
+     "etiqueta": "Institución, facultad, departamento o grupo",
+     "tipo": "id",
+     "filtro": "igual",
+     "visible": false,
+     "facetas": false,
+     "origen": {
+      "tabla": "work_author_affiliations",
+      "por": "work_id"
+     },
+     "nota": "Productos con al menos un autor de esa afiliación; por defecto incluye sus dependencias (como el perfil de ImpactU, D-053)",
+     "incluir_dependencias": {
+      "tabla": "affiliation_relations",
+      "por": "affiliation_id",
+      "col": "related_id",
+      "por_defecto": true,
+      "etiqueta": "Incluir grupos, facultades y departamentos"
+     },
+     "selector": {
+      "tema": "afiliaciones",
+      "valor": "affiliation_id",
+      "texto": "name",
+      "orden": "-products_count",
+      "mostrar": [
+       "name",
+       "pertenece_a",
+       "products_count"
+      ],
+      "variantes": [
+       {
+        "etiqueta": "Instituciones",
+        "filtros_no": {
+         "type": [
+          "group",
+          "faculty",
+          "department"
+         ]
+        },
+        "nota": "Educación, salud, empresas, gobierno, sin ánimo de lucro y demás: todo lo que no es grupo, facultad ni departamento"
+       },
+       {
+        "etiqueta": "Facultades (unidades académicas)",
+        "filtros": {
+         "type": [
+          "faculty"
+         ]
+        }
+       },
+       {
+        "etiqueta": "Departamentos (subunidades académicas)",
+        "filtros": {
+         "type": [
+          "department"
+         ]
+        }
+       },
+       {
+        "etiqueta": "Grupos de investigación",
+        "filtros": {
+         "type": [
+          "group"
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "col": "state",
+     "etiqueta": "Departamento o estado de la institución de un autor",
+     "tipo": "texto",
+     "filtro": "lista",
+     "visible": false,
+     "facetas": false,
+     "origen": {
+      "tabla": "affiliation_addresses",
+      "por": "affiliation_id",
+      "via": {
+       "tabla": "work_author_affiliations",
+       "por": "work_id",
+       "col": "affiliation_id"
+      }
+     },
+     "opciones": {
+      "tema": "afiliaciones",
+      "col": "state"
+     }
+    },
+    {
+     "col": "city",
+     "etiqueta": "Ciudad de la institución de un autor",
+     "tipo": "texto",
+     "filtro": "lista",
+     "visible": false,
+     "facetas": false,
+     "origen": {
+      "tabla": "affiliation_addresses",
+      "por": "affiliation_id",
+      "via": {
+       "tabla": "work_author_affiliations",
+       "por": "work_id",
+       "col": "affiliation_id"
+      }
+     },
+     "opciones": {
+      "tema": "afiliaciones",
+      "col": "city"
+     }
+    }
+   ],
+   "enriquecer": [
+    {
+     "tabla": "work_titles",
+     "por": "work_id",
+     "col": "title",
+     "etiqueta": "Título",
+     "regla": "primero",
+     "nota": "Una consulta por página con work_id repetido; preferir lang 'es' y luego 'en' si hay varios"
+    }
+   ],
+   "detalle": [
+    {
+     "tabla": "work_titles",
+     "por": "work_id",
+     "etiqueta": "Títulos",
+     "columnas": [
+      {
+       "col": "title",
+       "etiqueta": "Título",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "lang",
+       "etiqueta": "Idioma",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "source",
+       "etiqueta": "Fuente",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": false
+    },
+    {
+     "tabla": "work_abstracts",
+     "por": "work_id",
+     "etiqueta": "Resumen",
+     "nota": "quyca reconstruye el texto desde abstract_inverted_index (D-028)",
+     "columnas": [
+      {
+       "col": "abstract",
+       "etiqueta": "Resumen",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "lang",
+       "etiqueta": "Idioma",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": false
+    },
+    {
+     "tabla": "work_authors",
+     "por": "work_id",
+     "etiqueta": "Autores",
+     "orden": "position",
+     "columnas": [
+      {
+       "col": "position",
+       "etiqueta": "Orden",
+       "tipo": "entero",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "full_name",
+       "etiqueta": "Autor",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "person_id",
+       "etiqueta": "ID de la persona",
+       "tipo": "id",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "role",
+       "etiqueta": "Rol",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    },
+    {
+     "tabla": "work_author_affiliations",
+     "por": "work_id",
+     "etiqueta": "Afiliaciones de los autores",
+     "orden": "position",
+     "max_filas": 200,
+     "columnas": [
+      {
+       "col": "position",
+       "etiqueta": "Orden del autor",
+       "tipo": "entero",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "person_id",
+       "etiqueta": "ID de la persona",
+       "tipo": "id",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "affiliation_id",
+       "etiqueta": "ID de la afiliación",
+       "tipo": "id",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "affiliation_name",
+       "etiqueta": "Afiliación",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    },
+    {
+     "tabla": "work_types",
+     "por": "work_id",
+     "etiqueta": "Tipos de producto",
+     "columnas": [
+      {
+       "col": "source",
+       "etiqueta": "Clasificación",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "type",
+       "etiqueta": "Tipo",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "level",
+       "etiqueta": "Nivel",
+       "tipo": "entero",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    },
+    {
+     "tabla": "work_topics",
+     "por": "work_id",
+     "etiqueta": "Tópicos",
+     "columnas": [
+      {
+       "col": "topic_id",
+       "etiqueta": "Tópico (ID)",
+       "tipo": "id",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "score",
+       "etiqueta": "Puntaje",
+       "tipo": "decimal",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "is_primary",
+       "etiqueta": "Principal",
+       "tipo": "booleano",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "enlazar": {
+      "tabla": "topics",
+      "por": "topic_id",
+      "columnas": [
+       {
+        "col": "name",
+        "etiqueta": "Tópico",
+        "tipo": "texto",
+        "filtro": "ninguno",
+        "visible": true,
+        "facetas": false
+       },
+       {
+        "col": "field_name",
+        "etiqueta": "Campo",
+        "tipo": "texto",
+        "filtro": "ninguno",
+        "visible": true,
+        "facetas": false
+       },
+       {
+        "col": "domain_name",
+        "etiqueta": "Dominio",
+        "tipo": "texto",
+        "filtro": "ninguno",
+        "visible": true,
+        "facetas": false
+       }
+      ]
+     },
+     "descargable": true
+    }
+   ],
+   "titulo": {
+    "col": "title",
+    "de": "enriquecer"
+   }
+  },
+  {
+   "id": "personas",
+   "etiqueta": "Personas",
+   "descripcion": "Investigadores y autores integrados en ImpactU, con sus indicadores de producción y citas.",
+   "tabla": "person",
+   "clave": "person_id",
+   "titulo": {
+    "col": "full_name",
+    "de": "raiz"
+   },
+   "orden_defecto": "-products_count,person_id",
+   "columnas": [
+    {
+     "col": "person_id",
+     "etiqueta": "ID ImpactU",
+     "tipo": "id",
+     "filtro": "ninguno",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "full_name",
+     "ordenable": true,
+     "etiqueta": "Nombre",
+     "tipo": "texto",
+     "filtro": "contiene",
+     "visible": true,
+     "facetas": false
+    },
+    {
+     "col": "first_names",
+     "etiqueta": "Nombres",
+     "tipo": "texto",
+     "filtro": "ninguno",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "last_names",
+     "etiqueta": "Apellidos",
+     "tipo": "texto",
+     "filtro": "ninguno",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "sex",
+     "ordenable": true,
+     "etiqueta": "Sexo",
+     "tipo": "texto",
+     "filtro": "lista",
+     "visible": true,
+     "facetas": true,
+     "nota": "Dato público de CvLAC (D-024)"
+    },
+    {
+     "col": "affiliation_id",
+     "etiqueta": "Institución, facultad, departamento o grupo",
+     "tipo": "id",
+     "filtro": "igual",
+     "visible": false,
+     "facetas": false,
+     "origen": {
+      "tabla": "person_affiliations",
+      "por": "person_id"
+     },
+     "nota": "Filtro: personas con esa afiliación en su historial",
+     "selector": {
+      "tema": "afiliaciones",
+      "valor": "affiliation_id",
+      "texto": "name",
+      "orden": "-products_count",
+      "mostrar": [
+       "name",
+       "pertenece_a",
+       "products_count"
+      ],
+      "variantes": [
+       {
+        "etiqueta": "Instituciones",
+        "filtros_no": {
+         "type": [
+          "group",
+          "faculty",
+          "department"
+         ]
+        },
+        "nota": "Educación, salud, empresas, gobierno, sin ánimo de lucro y demás: todo lo que no es grupo, facultad ni departamento"
+       },
+       {
+        "etiqueta": "Facultades (unidades académicas)",
+        "filtros": {
+         "type": [
+          "faculty"
+         ]
+        }
+       },
+       {
+        "etiqueta": "Departamentos (subunidades académicas)",
+        "filtros": {
+         "type": [
+          "department"
+         ]
+        }
+       },
+       {
+        "etiqueta": "Grupos de investigación",
+        "filtros": {
+         "type": [
+          "group"
+         ]
+        }
+       }
+      ]
+     },
+     "incluir_dependencias": {
+      "tabla": "affiliation_relations",
+      "por": "affiliation_id",
+      "col": "related_id",
+      "por_defecto": true,
+      "etiqueta": "Incluir grupos, facultades y departamentos"
+     }
+    },
+    {
+     "col": "products_count",
+     "ordenable": true,
+     "etiqueta": "Productos",
+     "tipo": "entero",
+     "filtro": "rango",
+     "visible": true,
+     "facetas": false
+    },
+    {
+     "col": "citations_count_openalex",
+     "ordenable": true,
+     "etiqueta": "Citas (OpenAlex)",
+     "tipo": "entero",
+     "filtro": "rango",
+     "visible": true,
+     "facetas": false
+    },
+    {
+     "col": "citations_count_scholar",
+     "etiqueta": "Citas (Google Scholar)",
+     "tipo": "entero",
+     "filtro": "rango",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "h_index",
+     "ordenable": true,
+     "etiqueta": "Índice H",
+     "tipo": "entero",
+     "filtro": "rango",
+     "visible": true,
+     "facetas": false
+    },
+    {
+     "col": "h5_index",
+     "etiqueta": "Índice H5",
+     "tipo": "entero",
+     "filtro": "rango",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "primary_topic_id",
+     "etiqueta": "Tópico principal",
+     "tipo": "id",
+     "filtro": "igual",
+     "visible": false,
+     "facetas": false,
+     "selector": {
+      "tema": "topicos",
+      "valor": "topic_id",
+      "texto": "name",
+      "orden": "name",
+      "mostrar": [
+       "name",
+       "field_name",
+       "domain_name"
+      ]
+     }
+    },
+    {
+     "col": "data_sources",
+     "etiqueta": "Fuentes de datos",
+     "tipo": "lista",
+     "filtro": "lista",
+     "visible": false,
+     "facetas": true
+    },
+    {
+     "col": "state",
+     "etiqueta": "Departamento o estado de una afiliación",
+     "tipo": "texto",
+     "filtro": "lista",
+     "visible": false,
+     "facetas": false,
+     "origen": {
+      "tabla": "affiliation_addresses",
+      "por": "affiliation_id",
+      "via": {
+       "tabla": "person_affiliations",
+       "por": "person_id",
+       "col": "affiliation_id"
+      }
+     },
+     "opciones": {
+      "tema": "afiliaciones",
+      "col": "state"
+     }
+    },
+    {
+     "col": "city",
+     "etiqueta": "Ciudad de una afiliación",
+     "tipo": "texto",
+     "filtro": "lista",
+     "visible": false,
+     "facetas": false,
+     "origen": {
+      "tabla": "affiliation_addresses",
+      "por": "affiliation_id",
+      "via": {
+       "tabla": "person_affiliations",
+       "por": "person_id",
+       "col": "affiliation_id"
+      }
+     },
+     "opciones": {
+      "tema": "afiliaciones",
+      "col": "city"
+     }
+    }
+   ],
+   "detalle": [
+    {
+     "tabla": "person_affiliations",
+     "por": "person_id",
+     "etiqueta": "Afiliaciones",
+     "columnas": [
+      {
+       "col": "affiliation_name",
+       "etiqueta": "Afiliación",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "affiliation_id",
+       "etiqueta": "ID de la afiliación",
+       "tipo": "id",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "position",
+       "etiqueta": "Cargo",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "start_date",
+       "etiqueta": "Desde",
+       "tipo": "fecha",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "end_date",
+       "etiqueta": "Hasta",
+       "tipo": "fecha",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    },
+    {
+     "tabla": "person_degrees",
+     "por": "person_id",
+     "etiqueta": "Formación",
+     "columnas": [
+      {
+       "col": "degree",
+       "etiqueta": "Título o nivel",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "date",
+       "etiqueta": "Fecha",
+       "tipo": "fecha",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "source",
+       "etiqueta": "Fuente",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    },
+    {
+     "tabla": "person_external_ids",
+     "por": "person_id",
+     "etiqueta": "Identificadores externos",
+     "fuentes_permitidas": [
+      "openalex",
+      "orcid",
+      "scienti",
+      "scholar",
+      "linkedin",
+      "researchgate",
+      "scopus"
+     ],
+     "nota": "Sin id_parts. observed_orcids no se muestra (D-031). scienti = COD_RH (D-031), verificado en B9",
+     "columnas": [
+      {
+       "col": "source",
+       "etiqueta": "Fuente",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "id",
+       "etiqueta": "Identificador",
+       "tipo": "id",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    },
+    {
+     "tabla": "person_topics",
+     "por": "person_id",
+     "etiqueta": "Tópicos",
+     "columnas": [
+      {
+       "col": "topic_id",
+       "etiqueta": "Tópico (ID)",
+       "tipo": "id",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "score",
+       "etiqueta": "Puntaje",
+       "tipo": "decimal",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "is_primary",
+       "etiqueta": "Principal",
+       "tipo": "booleano",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "enlazar": {
+      "tabla": "topics",
+      "por": "topic_id",
+      "columnas": [
+       {
+        "col": "name",
+        "etiqueta": "Tópico",
+        "tipo": "texto",
+        "filtro": "ninguno",
+        "visible": true,
+        "facetas": false
+       },
+       {
+        "col": "field_name",
+        "etiqueta": "Campo",
+        "tipo": "texto",
+        "filtro": "ninguno",
+        "visible": true,
+        "facetas": false
+       },
+       {
+        "col": "domain_name",
+        "etiqueta": "Dominio",
+        "tipo": "texto",
+        "filtro": "ninguno",
+        "visible": true,
+        "facetas": false
+       }
+      ]
+     },
+     "descargable": true
+    }
+   ]
+  },
+  {
+   "id": "afiliaciones",
+   "etiqueta": "Instituciones y grupos",
+   "descripcion": "Instituciones, grupos de investigación, facultades y departamentos.",
+   "tabla": "affiliations",
+   "clave": "affiliation_id",
+   "titulo": {
+    "col": "name",
+    "de": "raiz"
+   },
+   "orden_defecto": "-products_count,affiliation_id",
+   "columnas": [
+    {
+     "col": "affiliation_id",
+     "etiqueta": "ID ImpactU",
+     "tipo": "id",
+     "filtro": "ninguno",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "name",
+     "ordenable": true,
+     "etiqueta": "Nombre",
+     "tipo": "texto",
+     "filtro": "contiene",
+     "visible": true,
+     "facetas": false
+    },
+    {
+     "col": "type",
+     "etiqueta": "Tipo",
+     "tipo": "texto",
+     "filtro": "lista",
+     "visible": false,
+     "facetas": true,
+     "origen": {
+      "tabla": "affiliation_types",
+      "por": "affiliation_id"
+     },
+     "nota": "Filtro y faceta por tabla hija; cuenta afiliaciones distintas"
+    },
+    {
+     "col": "country_code",
+     "etiqueta": "País",
+     "tipo": "texto",
+     "filtro": "lista",
+     "visible": false,
+     "facetas": true,
+     "origen": {
+      "tabla": "affiliation_addresses",
+      "por": "affiliation_id"
+     }
+    },
+    {
+     "col": "year_established",
+     "ordenable": true,
+     "etiqueta": "Año de fundación",
+     "tipo": "entero",
+     "filtro": "rango",
+     "visible": true,
+     "facetas": false
+    },
+    {
+     "col": "status",
+     "etiqueta": "Estado",
+     "tipo": "texto",
+     "filtro": "lista",
+     "visible": false,
+     "facetas": true
+    },
+    {
+     "col": "products_count",
+     "ordenable": true,
+     "etiqueta": "Productos",
+     "tipo": "entero",
+     "filtro": "rango",
+     "visible": true,
+     "facetas": false
+    },
+    {
+     "col": "citations_count_openalex",
+     "ordenable": true,
+     "etiqueta": "Citas (OpenAlex)",
+     "tipo": "entero",
+     "filtro": "rango",
+     "visible": true,
+     "facetas": false
+    },
+    {
+     "col": "citations_count_scholar",
+     "etiqueta": "Citas (Google Scholar)",
+     "tipo": "entero",
+     "filtro": "rango",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "h_index",
+     "ordenable": true,
+     "etiqueta": "Índice H",
+     "tipo": "entero",
+     "filtro": "rango",
+     "visible": true,
+     "facetas": false
+    },
+    {
+     "col": "h5_index",
+     "etiqueta": "Índice H5",
+     "tipo": "entero",
+     "filtro": "rango",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "abbreviations",
+     "etiqueta": "Siglas",
+     "tipo": "lista",
+     "filtro": "ninguno",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "data_sources",
+     "etiqueta": "Fuentes de datos",
+     "tipo": "lista",
+     "filtro": "lista",
+     "visible": false,
+     "facetas": true
+    },
+    {
+     "col": "state",
+     "etiqueta": "Departamento o estado",
+     "tipo": "texto",
+     "filtro": "lista",
+     "visible": false,
+     "facetas": true,
+     "origen": {
+      "tabla": "affiliation_addresses",
+      "por": "affiliation_id"
+     }
+    },
+    {
+     "col": "city",
+     "etiqueta": "Ciudad",
+     "tipo": "texto",
+     "filtro": "lista",
+     "visible": false,
+     "facetas": true,
+     "origen": {
+      "tabla": "affiliation_addresses",
+      "por": "affiliation_id"
+     }
+    }
+   ],
+   "detalle": [
+    {
+     "tabla": "affiliation_names",
+     "por": "affiliation_id",
+     "etiqueta": "Nombres",
+     "columnas": [
+      {
+       "col": "name",
+       "etiqueta": "Nombre",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "lang",
+       "etiqueta": "Idioma",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "source",
+       "etiqueta": "Fuente",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": false
+    },
+    {
+     "tabla": "affiliation_types",
+     "por": "affiliation_id",
+     "etiqueta": "Tipos",
+     "columnas": [
+      {
+       "col": "source",
+       "etiqueta": "Clasificación",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "type",
+       "etiqueta": "Tipo",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    },
+    {
+     "tabla": "affiliation_addresses",
+     "por": "affiliation_id",
+     "etiqueta": "Ubicación",
+     "columnas": [
+      {
+       "col": "city",
+       "etiqueta": "Ciudad",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "state",
+       "etiqueta": "Departamento o estado",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "country",
+       "etiqueta": "País",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "country_code",
+       "etiqueta": "Código de país",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    },
+    {
+     "tabla": "affiliation_relations",
+     "por": "affiliation_id",
+     "etiqueta": "Relaciones",
+     "columnas": [
+      {
+       "col": "related_name",
+       "etiqueta": "Relacionada con",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "related_id",
+       "etiqueta": "ID",
+       "tipo": "id",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    },
+    {
+     "tabla": "affiliation_external_ids",
+     "por": "affiliation_id",
+     "etiqueta": "Identificadores externos",
+     "columnas": [
+      {
+       "col": "source",
+       "etiqueta": "Fuente",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "id",
+       "etiqueta": "Identificador",
+       "tipo": "id",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "nota": "nit solo sale si tiene forma de persona jurídica: 9 dígitos que empiezan por 8 o 9, con dígito de verificación opcional (D-042). Los demás se ocultan",
+     "patrones_permitidos": {
+      "nit": "^[89][0-9]{8}(-?[0-9])?$"
+     },
+     "descargable": true
+    },
+    {
+     "tabla": "affiliation_external_urls",
+     "por": "affiliation_id",
+     "etiqueta": "Enlaces",
+     "columnas": [
+      {
+       "col": "source",
+       "etiqueta": "Fuente",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "url",
+       "etiqueta": "Enlace",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    }
+   ],
+   "enriquecer": [
+    {
+     "tabla": "affiliation_relations",
+     "por": "affiliation_id",
+     "col": "related_name",
+     "alias": "pertenece_a",
+     "etiqueta": "Pertenece a",
+     "regla": "institucion_raiz",
+     "nota": "De las relaciones de la afiliación, la institución a la que pertenece (la relacionada que no es grupo, facultad ni departamento; si hay varias, la de más productos). Vacío para instituciones sin relación (D-056)."
+    }
+   ]
+  },
+  {
+   "id": "fuentes",
+   "etiqueta": "Fuentes (revistas y otras)",
+   "descripcion": "Revistas, repositorios y demás fuentes donde se publican los productos.",
+   "tabla": "sources",
+   "clave": "source_id",
+   "titulo": {
+    "col": "name",
+    "de": "raiz"
+   },
+   "orden_defecto": "-products_count,source_id",
+   "columnas": [
+    {
+     "col": "source_id",
+     "etiqueta": "ID ImpactU",
+     "tipo": "id",
+     "filtro": "ninguno",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "name",
+     "ordenable": true,
+     "etiqueta": "Nombre",
+     "tipo": "texto",
+     "filtro": "contiene",
+     "visible": true,
+     "facetas": false
+    },
+    {
+     "col": "publisher_name",
+     "ordenable": true,
+     "etiqueta": "Editorial",
+     "tipo": "texto",
+     "filtro": "ninguno",
+     "visible": true,
+     "facetas": false
+    },
+    {
+     "col": "publisher_country_code",
+     "etiqueta": "País de la editorial",
+     "tipo": "texto",
+     "filtro": "lista",
+     "visible": false,
+     "facetas": true
+    },
+    {
+     "col": "is_open_access",
+     "ordenable": true,
+     "etiqueta": "Acceso abierto",
+     "tipo": "booleano",
+     "filtro": "igual",
+     "visible": true,
+     "facetas": true,
+     "valores": {
+      "true": "Sí",
+      "false": "No",
+      "__null__": "Sin información"
+     }
+    },
+    {
+     "col": "oa_status",
+     "etiqueta": "Tipo de acceso abierto",
+     "tipo": "texto",
+     "filtro": "lista",
+     "visible": false,
+     "facetas": true,
+     "valores": {
+      "gold": "Dorado",
+      "green": "Verde",
+      "hybrid": "Híbrido",
+      "bronze": "Bronce",
+      "diamond": "Diamante",
+      "closed": "Cerrado",
+      "__null__": "Sin información",
+      "unknown": "Desconocido"
+     }
+    },
+    {
+     "col": "is_diamond",
+     "etiqueta": "Diamante",
+     "tipo": "booleano",
+     "filtro": "igual",
+     "visible": false,
+     "facetas": true,
+     "valores": {
+      "true": "Sí",
+      "false": "No",
+      "__null__": "Sin información"
+     }
+    },
+    {
+     "col": "scimago_best_quartile",
+     "ordenable": true,
+     "etiqueta": "Mejor cuartil Scimago",
+     "tipo": "texto",
+     "filtro": "lista",
+     "visible": true,
+     "facetas": true
+    },
+    {
+     "col": "apc_usd",
+     "ordenable": true,
+     "etiqueta": "APC (USD)",
+     "tipo": "decimal",
+     "filtro": "rango",
+     "visible": true,
+     "facetas": false
+    },
+    {
+     "col": "has_waiver",
+     "etiqueta": "Tiene exención de APC",
+     "tipo": "booleano",
+     "filtro": "igual",
+     "visible": false,
+     "facetas": false,
+     "valores": {
+      "true": "Sí",
+      "false": "No",
+      "__null__": "Sin información"
+     }
+    },
+    {
+     "col": "products_count",
+     "ordenable": true,
+     "etiqueta": "Productos en ImpactU",
+     "tipo": "entero",
+     "filtro": "rango",
+     "visible": true,
+     "facetas": false
+    },
+    {
+     "col": "citations_count_openalex",
+     "ordenable": true,
+     "etiqueta": "Citas (OpenAlex)",
+     "tipo": "entero",
+     "filtro": "rango",
+     "visible": true,
+     "facetas": false
+    },
+    {
+     "col": "open_access_start_year",
+     "etiqueta": "Año de inicio del acceso abierto",
+     "tipo": "entero",
+     "filtro": "rango",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "publication_time_weeks",
+     "etiqueta": "Semanas hasta publicación",
+     "tipo": "entero",
+     "filtro": "rango",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "languages",
+     "etiqueta": "Idiomas",
+     "tipo": "lista",
+     "filtro": "lista",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "keywords",
+     "etiqueta": "Palabras clave",
+     "tipo": "lista",
+     "filtro": "ninguno",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "data_sources",
+     "etiqueta": "Fuentes de datos",
+     "tipo": "lista",
+     "filtro": "lista",
+     "visible": false,
+     "facetas": true
+    }
+   ],
+   "detalle": [
+    {
+     "tabla": "source_names",
+     "por": "source_id",
+     "etiqueta": "Nombres",
+     "columnas": [
+      {
+       "col": "name",
+       "etiqueta": "Nombre",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "lang",
+       "etiqueta": "Idioma",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "source",
+       "etiqueta": "Fuente",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": false
+    },
+    {
+     "tabla": "source_external_ids",
+     "por": "source_id",
+     "etiqueta": "Identificadores (ISSN y otros)",
+     "columnas": [
+      {
+       "col": "source",
+       "etiqueta": "Fuente",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "id",
+       "etiqueta": "Identificador",
+       "tipo": "id",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    },
+    {
+     "tabla": "source_types",
+     "por": "source_id",
+     "etiqueta": "Tipos",
+     "columnas": [
+      {
+       "col": "source",
+       "etiqueta": "Clasificación",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "type",
+       "etiqueta": "Tipo",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    },
+    {
+     "tabla": "source_licenses",
+     "por": "source_id",
+     "etiqueta": "Licencias",
+     "columnas": [
+      {
+       "col": "type",
+       "etiqueta": "Licencia",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "url",
+       "etiqueta": "Enlace",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    },
+    {
+     "tabla": "source_rankings",
+     "por": "source_id",
+     "etiqueta": "Clasificaciones",
+     "orden": "-to_date",
+     "max_filas": 50,
+     "columnas": [
+      {
+       "col": "source",
+       "etiqueta": "Índice",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "category_name",
+       "etiqueta": "Categoría",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "rank",
+       "etiqueta": "Clasificación",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "from_date",
+       "etiqueta": "Desde",
+       "tipo": "fecha",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "to_date",
+       "etiqueta": "Hasta",
+       "tipo": "fecha",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    },
+    {
+     "tabla": "source_external_urls",
+     "por": "source_id",
+     "etiqueta": "Enlaces",
+     "columnas": [
+      {
+       "col": "source",
+       "etiqueta": "Fuente",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "url",
+       "etiqueta": "Enlace",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    }
+   ]
+  },
+  {
+   "id": "proyectos",
+   "etiqueta": "Proyectos",
+   "descripcion": "Proyectos de investigación integrados en ImpactU.",
+   "tabla": "projects",
+   "clave": "project_id",
+   "titulo": {
+    "col": "title",
+    "de": "enriquecer"
+   },
+   "orden_defecto": "-year_init,project_id",
+   "columnas": [
+    {
+     "col": "project_id",
+     "etiqueta": "ID ImpactU",
+     "tipo": "id",
+     "filtro": "ninguno",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "year_init",
+     "ordenable": true,
+     "etiqueta": "Año de inicio",
+     "tipo": "entero",
+     "filtro": "rango",
+     "visible": true,
+     "facetas": true
+    },
+    {
+     "col": "year_end",
+     "ordenable": true,
+     "etiqueta": "Año de fin",
+     "tipo": "entero",
+     "filtro": "rango",
+     "visible": true,
+     "facetas": false
+    },
+    {
+     "col": "date_init",
+     "etiqueta": "Fecha de inicio",
+     "tipo": "fecha",
+     "filtro": "rango",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "date_end",
+     "etiqueta": "Fecha de fin",
+     "tipo": "fecha",
+     "filtro": "rango",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "author_count",
+     "ordenable": true,
+     "etiqueta": "Número de participantes",
+     "tipo": "entero",
+     "filtro": "rango",
+     "visible": true,
+     "facetas": false
+    },
+    {
+     "col": "abstract",
+     "etiqueta": "Resumen",
+     "tipo": "texto",
+     "filtro": "ninguno",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "primary_topic_id",
+     "etiqueta": "Tópico principal",
+     "tipo": "id",
+     "filtro": "igual",
+     "visible": false,
+     "facetas": false,
+     "selector": {
+      "tema": "topicos",
+      "valor": "topic_id",
+      "texto": "name",
+      "orden": "name",
+      "mostrar": [
+       "name",
+       "field_name",
+       "domain_name"
+      ]
+     }
+    },
+    {
+     "col": "data_sources",
+     "etiqueta": "Fuentes de datos",
+     "tipo": "lista",
+     "filtro": "lista",
+     "visible": true,
+     "facetas": true
+    }
+   ],
+   "enriquecer": [
+    {
+     "tabla": "project_titles",
+     "por": "project_id",
+     "col": "title",
+     "etiqueta": "Título",
+     "regla": "primero",
+     "nota": "Igual que en Productos: es, luego en, luego cualquiera; una consulta por página"
+    }
+   ],
+   "detalle": [
+    {
+     "tabla": "project_titles",
+     "por": "project_id",
+     "etiqueta": "Títulos",
+     "columnas": [
+      {
+       "col": "title",
+       "etiqueta": "Título",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "lang",
+       "etiqueta": "Idioma",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "source",
+       "etiqueta": "Fuente",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": false
+    },
+    {
+     "tabla": "project_authors",
+     "por": "project_id",
+     "etiqueta": "Autores",
+     "orden": "position",
+     "columnas": [
+      {
+       "col": "position",
+       "etiqueta": "Orden",
+       "tipo": "entero",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "full_name",
+       "etiqueta": "Autor",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "person_id",
+       "etiqueta": "ID de la persona",
+       "tipo": "id",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "role",
+       "etiqueta": "Rol",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    },
+    {
+     "tabla": "project_types",
+     "por": "project_id",
+     "etiqueta": "Tipos",
+     "columnas": [
+      {
+       "col": "source",
+       "etiqueta": "Clasificación",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "type",
+       "etiqueta": "Tipo",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "level",
+       "etiqueta": "Nivel",
+       "tipo": "entero",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    },
+    {
+     "tabla": "project_groups",
+     "por": "project_id",
+     "etiqueta": "Grupos de investigación",
+     "columnas": [
+      {
+       "col": "group_id",
+       "etiqueta": "ID del grupo",
+       "tipo": "id",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "enlazar": {
+      "tabla": "affiliations",
+      "por": "group_id",
+      "por_destino": "affiliation_id",
+      "columnas": [
+       {
+        "col": "name",
+        "etiqueta": "Grupo",
+        "tipo": "texto",
+        "filtro": "ninguno",
+        "visible": true,
+        "facetas": false
+       }
+      ]
+     },
+     "descargable": true
+    },
+    {
+     "tabla": "project_external_ids",
+     "por": "project_id",
+     "etiqueta": "Identificadores externos",
+     "fuentes_permitidas": [
+      "codigo",
+      "scienti",
+      "minciencias"
+     ],
+     "nota": "codigo = SIIU (D-031; B9: no existe source siiu). Solo fuentes permitidas. Sin id_parts",
+     "columnas": [
+      {
+       "col": "source",
+       "etiqueta": "Fuente",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "id",
+       "etiqueta": "Identificador",
+       "tipo": "id",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    },
+    {
+     "tabla": "project_external_urls",
+     "por": "project_id",
+     "etiqueta": "Enlaces",
+     "columnas": [
+      {
+       "col": "source",
+       "etiqueta": "Fuente",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "url",
+       "etiqueta": "Enlace",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    },
+    {
+     "tabla": "project_topics",
+     "por": "project_id",
+     "etiqueta": "Tópicos",
+     "columnas": [
+      {
+       "col": "topic_id",
+       "etiqueta": "Tópico (ID)",
+       "tipo": "id",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "score",
+       "etiqueta": "Puntaje",
+       "tipo": "decimal",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "is_primary",
+       "etiqueta": "Principal",
+       "tipo": "booleano",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "enlazar": {
+      "tabla": "topics",
+      "por": "topic_id",
+      "columnas": [
+       {
+        "col": "name",
+        "etiqueta": "Tópico",
+        "tipo": "texto",
+        "filtro": "ninguno",
+        "visible": true,
+        "facetas": false
+       },
+       {
+        "col": "field_name",
+        "etiqueta": "Campo",
+        "tipo": "texto",
+        "filtro": "ninguno",
+        "visible": true,
+        "facetas": false
+       },
+       {
+        "col": "domain_name",
+        "etiqueta": "Dominio",
+        "tipo": "texto",
+        "filtro": "ninguno",
+        "visible": true,
+        "facetas": false
+       }
+      ]
+     },
+     "descargable": true
+    }
+   ]
+  },
+  {
+   "id": "patentes",
+   "etiqueta": "Patentes",
+   "descripcion": "Patentes y solicitudes de patente con participación de investigadores e instituciones integrados en ImpactU.",
+   "tabla": "patents",
+   "clave": "patent_id",
+   "titulo": {
+    "col": "title",
+    "de": "enriquecer"
+   },
+   "orden_defecto": "-year_published,patent_id",
+   "columnas": [
+    {
+     "col": "patent_id",
+     "etiqueta": "ID ImpactU",
+     "tipo": "id",
+     "filtro": "ninguno",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "jurisdiction",
+     "ordenable": true,
+     "etiqueta": "Jurisdicción",
+     "tipo": "texto",
+     "filtro": "lista",
+     "visible": true,
+     "facetas": true
+    },
+    {
+     "col": "year_filed",
+     "ordenable": true,
+     "etiqueta": "Año de solicitud",
+     "tipo": "entero",
+     "filtro": "rango",
+     "visible": true,
+     "facetas": true
+    },
+    {
+     "col": "year_published",
+     "ordenable": true,
+     "etiqueta": "Año de publicación",
+     "tipo": "entero",
+     "filtro": "rango",
+     "visible": true,
+     "facetas": false
+    },
+    {
+     "col": "date_filed",
+     "etiqueta": "Fecha de solicitud",
+     "tipo": "fecha",
+     "filtro": "rango",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "date_published",
+     "etiqueta": "Fecha de publicación",
+     "tipo": "fecha",
+     "filtro": "rango",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "author_count",
+     "ordenable": true,
+     "etiqueta": "Número de inventores",
+     "tipo": "entero",
+     "filtro": "rango",
+     "visible": true,
+     "facetas": false
+    },
+    {
+     "col": "primary_topic_id",
+     "etiqueta": "Tópico principal",
+     "tipo": "id",
+     "filtro": "igual",
+     "visible": false,
+     "facetas": false,
+     "selector": {
+      "tema": "topicos",
+      "valor": "topic_id",
+      "texto": "name",
+      "orden": "name",
+      "mostrar": [
+       "name",
+       "field_name",
+       "domain_name"
+      ]
+     }
+    },
+    {
+     "col": "data_sources",
+     "etiqueta": "Fuentes de datos",
+     "tipo": "lista",
+     "filtro": "lista",
+     "visible": false,
+     "facetas": true
+    }
+   ],
+   "enriquecer": [
+    {
+     "tabla": "patent_titles",
+     "por": "patent_id",
+     "col": "title",
+     "etiqueta": "Título",
+     "regla": "primero",
+     "nota": "Igual que en Productos"
+    }
+   ],
+   "detalle": [
+    {
+     "tabla": "patent_titles",
+     "por": "patent_id",
+     "etiqueta": "Títulos",
+     "columnas": [
+      {
+       "col": "title",
+       "etiqueta": "Título",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "lang",
+       "etiqueta": "Idioma",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "source",
+       "etiqueta": "Fuente",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": false
+    },
+    {
+     "tabla": "patent_abstracts",
+     "por": "patent_id",
+     "etiqueta": "Resumen",
+     "nota": "quyca reconstruye el texto desde abstract_inverted_index, igual que en work_abstracts",
+     "columnas": [
+      {
+       "col": "abstract",
+       "etiqueta": "Resumen",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "lang",
+       "etiqueta": "Idioma",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": false
+    },
+    {
+     "tabla": "patent_authors",
+     "por": "patent_id",
+     "etiqueta": "Autores",
+     "orden": "position",
+     "columnas": [
+      {
+       "col": "position",
+       "etiqueta": "Orden",
+       "tipo": "entero",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "full_name",
+       "etiqueta": "Autor",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "person_id",
+       "etiqueta": "ID de la persona",
+       "tipo": "id",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "role",
+       "etiqueta": "Rol",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    },
+    {
+     "tabla": "patent_applicants",
+     "por": "patent_id",
+     "etiqueta": "Solicitantes",
+     "orden": "position",
+     "columnas": [
+      {
+       "col": "position",
+       "etiqueta": "Orden",
+       "tipo": "entero",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "name",
+       "etiqueta": "Solicitante",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "applicant_id",
+       "etiqueta": "ID",
+       "tipo": "id",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    },
+    {
+     "tabla": "patent_types",
+     "por": "patent_id",
+     "etiqueta": "Tipos",
+     "columnas": [
+      {
+       "col": "source",
+       "etiqueta": "Clasificación",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "type",
+       "etiqueta": "Tipo",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "level",
+       "etiqueta": "Nivel",
+       "tipo": "entero",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    },
+    {
+     "tabla": "patent_groups",
+     "por": "patent_id",
+     "etiqueta": "Grupos de investigación",
+     "columnas": [
+      {
+       "col": "group_id",
+       "etiqueta": "ID del grupo",
+       "tipo": "id",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "enlazar": {
+      "tabla": "affiliations",
+      "por": "group_id",
+      "por_destino": "affiliation_id",
+      "columnas": [
+       {
+        "col": "name",
+        "etiqueta": "Grupo",
+        "tipo": "texto",
+        "filtro": "ninguno",
+        "visible": true,
+        "facetas": false
+       }
+      ]
+     },
+     "descargable": true
+    },
+    {
+     "tabla": "patent_external_ids",
+     "por": "patent_id",
+     "etiqueta": "Identificadores externos",
+     "fuentes_permitidas": [
+      "lens",
+      "scienti",
+      "minciencias"
+     ],
+     "nota": "Solo fuentes permitidas; las demás se ocultan hasta revisarlas (B9). Sin id_parts",
+     "columnas": [
+      {
+       "col": "source",
+       "etiqueta": "Fuente",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "id",
+       "etiqueta": "Identificador",
+       "tipo": "id",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    },
+    {
+     "tabla": "patent_external_urls",
+     "por": "patent_id",
+     "etiqueta": "Enlaces",
+     "columnas": [
+      {
+       "col": "source",
+       "etiqueta": "Fuente",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "url",
+       "etiqueta": "Enlace",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    },
+    {
+     "tabla": "patent_topics",
+     "por": "patent_id",
+     "etiqueta": "Tópicos",
+     "columnas": [
+      {
+       "col": "topic_id",
+       "etiqueta": "Tópico (ID)",
+       "tipo": "id",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "score",
+       "etiqueta": "Puntaje",
+       "tipo": "decimal",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "is_primary",
+       "etiqueta": "Principal",
+       "tipo": "booleano",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "enlazar": {
+      "tabla": "topics",
+      "por": "topic_id",
+      "columnas": [
+       {
+        "col": "name",
+        "etiqueta": "Tópico",
+        "tipo": "texto",
+        "filtro": "ninguno",
+        "visible": true,
+        "facetas": false
+       },
+       {
+        "col": "field_name",
+        "etiqueta": "Campo",
+        "tipo": "texto",
+        "filtro": "ninguno",
+        "visible": true,
+        "facetas": false
+       },
+       {
+        "col": "domain_name",
+        "etiqueta": "Dominio",
+        "tipo": "texto",
+        "filtro": "ninguno",
+        "visible": true,
+        "facetas": false
+       }
+      ]
+     },
+     "descargable": true
+    }
+   ]
+  },
+  {
+   "id": "topicos",
+   "etiqueta": "Tópicos",
+   "descripcion": "Jerarquía de tópicos de OpenAlex (dominio, campo, subcampo y tópico) usada para clasificar productos, personas y proyectos.",
+   "tabla": "topics",
+   "clave": "topic_id",
+   "titulo": {
+    "col": "name",
+    "de": "raiz"
+   },
+   "orden_defecto": "domain_name,field_name,subfield_name,name,topic_id",
+   "columnas": [
+    {
+     "col": "topic_id",
+     "etiqueta": "ID del tópico",
+     "tipo": "id",
+     "filtro": "ninguno",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "name",
+     "ordenable": true,
+     "etiqueta": "Tópico",
+     "tipo": "texto",
+     "filtro": "contiene",
+     "visible": true,
+     "facetas": false
+    },
+    {
+     "col": "subfield_name",
+     "ordenable": true,
+     "etiqueta": "Subcampo",
+     "tipo": "texto",
+     "filtro": "lista",
+     "visible": true,
+     "facetas": false
+    },
+    {
+     "col": "field_name",
+     "ordenable": true,
+     "etiqueta": "Campo",
+     "tipo": "texto",
+     "filtro": "lista",
+     "visible": true,
+     "facetas": true
+    },
+    {
+     "col": "domain_name",
+     "etiqueta": "Dominio",
+     "tipo": "texto",
+     "filtro": "lista",
+     "visible": true,
+     "facetas": true
+    }
+   ],
+   "detalle": []
+  },
+  {
+   "id": "eventos",
+   "etiqueta": "Eventos (participaciones)",
+   "descripcion": "Participaciones de investigadores en eventos científicos (congresos, seminarios y similares). Cada fila es la participación de una persona en un evento: un mismo evento aparece una vez por cada participante registrado.",
+   "tabla": "events",
+   "clave": "event_id",
+   "titulo": {
+    "col": "title",
+    "de": "enriquecer"
+   },
+   "orden_defecto": "event_id",
+   "columnas": [
+    {
+     "col": "event_id",
+     "etiqueta": "ID ImpactU",
+     "tipo": "id",
+     "filtro": "ninguno",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "type",
+     "etiqueta": "Tipo de evento",
+     "tipo": "texto",
+     "filtro": "lista",
+     "visible": false,
+     "facetas": true,
+     "origen": {
+      "tabla": "event_types",
+      "por": "event_id"
+     }
+    },
+    {
+     "col": "affiliation_id",
+     "etiqueta": "Institución, facultad, departamento o grupo",
+     "tipo": "id",
+     "filtro": "igual",
+     "visible": false,
+     "facetas": false,
+     "origen": {
+      "tabla": "event_author_affiliations",
+      "por": "event_id"
+     },
+     "selector": {
+      "tema": "afiliaciones",
+      "valor": "affiliation_id",
+      "texto": "name",
+      "orden": "-products_count",
+      "mostrar": [
+       "name",
+       "pertenece_a",
+       "products_count"
+      ],
+      "variantes": [
+       {
+        "etiqueta": "Instituciones",
+        "filtros_no": {
+         "type": [
+          "group",
+          "faculty",
+          "department"
+         ]
+        },
+        "nota": "Educación, salud, empresas, gobierno, sin ánimo de lucro y demás: todo lo que no es grupo, facultad ni departamento"
+       },
+       {
+        "etiqueta": "Facultades (unidades académicas)",
+        "filtros": {
+         "type": [
+          "faculty"
+         ]
+        }
+       },
+       {
+        "etiqueta": "Departamentos (subunidades académicas)",
+        "filtros": {
+         "type": [
+          "department"
+         ]
+        }
+       },
+       {
+        "etiqueta": "Grupos de investigación",
+        "filtros": {
+         "type": [
+          "group"
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "col": "group_id",
+     "etiqueta": "Grupo de investigación",
+     "tipo": "id",
+     "filtro": "igual",
+     "visible": false,
+     "facetas": false,
+     "origen": {
+      "tabla": "event_groups",
+      "por": "event_id"
+     },
+     "selector": {
+      "tema": "afiliaciones",
+      "valor": "affiliation_id",
+      "texto": "name",
+      "orden": "-products_count",
+      "mostrar": [
+       "name",
+       "pertenece_a",
+       "products_count"
+      ],
+      "variantes": [
+       {
+        "etiqueta": "Grupos de investigación",
+        "filtros": {
+         "type": [
+          "group"
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "col": "author_count",
+     "etiqueta": "Número de participantes",
+     "tipo": "entero",
+     "filtro": "ninguno",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "abstract",
+     "etiqueta": "Resumen",
+     "tipo": "texto",
+     "filtro": "ninguno",
+     "visible": false,
+     "facetas": false
+    },
+    {
+     "col": "data_sources",
+     "etiqueta": "Fuentes de datos",
+     "tipo": "lista",
+     "filtro": "lista",
+     "visible": true,
+     "facetas": true
+    }
+   ],
+   "enriquecer": [
+    {
+     "tabla": "event_titles",
+     "por": "event_id",
+     "col": "title",
+     "etiqueta": "Título",
+     "regla": "primero",
+     "nota": "Igual que en Productos"
+    }
+   ],
+   "detalle": [
+    {
+     "tabla": "event_titles",
+     "por": "event_id",
+     "etiqueta": "Títulos",
+     "columnas": [
+      {
+       "col": "title",
+       "etiqueta": "Título",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "lang",
+       "etiqueta": "Idioma",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "source",
+       "etiqueta": "Fuente",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": false
+    },
+    {
+     "tabla": "event_authors",
+     "por": "event_id",
+     "etiqueta": "Participantes",
+     "orden": "position",
+     "columnas": [
+      {
+       "col": "position",
+       "etiqueta": "Orden",
+       "tipo": "entero",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "full_name",
+       "etiqueta": "Participante",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "person_id",
+       "etiqueta": "ID de la persona",
+       "tipo": "id",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "role",
+       "etiqueta": "Rol",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    },
+    {
+     "tabla": "event_author_affiliations",
+     "por": "event_id",
+     "etiqueta": "Afiliaciones de los participantes",
+     "orden": "position",
+     "max_filas": 100,
+     "columnas": [
+      {
+       "col": "position",
+       "etiqueta": "Orden",
+       "tipo": "entero",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "affiliation_name",
+       "etiqueta": "Afiliación",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "affiliation_id",
+       "etiqueta": "ID de la afiliación",
+       "tipo": "id",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    },
+    {
+     "tabla": "event_types",
+     "por": "event_id",
+     "etiqueta": "Tipos",
+     "columnas": [
+      {
+       "col": "source",
+       "etiqueta": "Clasificación",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "type",
+       "etiqueta": "Tipo",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "level",
+       "etiqueta": "Nivel",
+       "tipo": "entero",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    },
+    {
+     "tabla": "event_groups",
+     "por": "event_id",
+     "etiqueta": "Grupos de investigación",
+     "columnas": [
+      {
+       "col": "group_id",
+       "etiqueta": "ID del grupo",
+       "tipo": "id",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "enlazar": {
+      "tabla": "affiliations",
+      "por": "group_id",
+      "por_destino": "affiliation_id",
+      "columnas": [
+       {
+        "col": "name",
+        "etiqueta": "Grupo",
+        "tipo": "texto",
+        "filtro": "ninguno",
+        "visible": true,
+        "facetas": false
+       }
+      ]
+     },
+     "descargable": true
+    },
+    {
+     "tabla": "event_external_ids",
+     "por": "event_id",
+     "etiqueta": "Identificadores externos",
+     "fuentes_permitidas": [
+      "minciencias",
+      "scienti"
+     ],
+     "nota": "Sin id_parts. B4: minciencias y scienti (COD_RH, COD_EVENTO); B11 lo verifica",
+     "columnas": [
+      {
+       "col": "source",
+       "etiqueta": "Fuente",
+       "tipo": "texto",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      },
+      {
+       "col": "id",
+       "etiqueta": "Identificador",
+       "tipo": "id",
+       "filtro": "ninguno",
+       "visible": true,
+       "facetas": false
+      }
+     ],
+     "descargable": true
+    }
+   ]
+  }
+ ],
+ "proximamente": [],
+ "procedencia": "Datos integrados por ImpactU (CoLaV, Universidad de Antioquia) desde fuentes como OpenAlex, Minciencias (ScienTI, CvLAC y GrupLAC), Google Scholar, ORCID, DOAJ, Scimago, Publindex, ROR, repositorios DSpace, CIARP, Lens (patentes) y SIIU.",
+ "documentacion": [
+  {
+   "titulo": "Guía de los datos de ImpactU",
+   "url": "https://github.com/colav/impactu/tree/main/doc/datos"
+  },
+  {
+   "titulo": "Entidades y cómo se relacionan",
+   "url": "https://github.com/colav/impactu/tree/main/doc/datos/entidades.md"
+  },
+  {
+   "titulo": "Modelo relacional completo",
+   "url": "https://github.com/colav/impactu/tree/main/doc/datos/modelo_relacional"
+  },
+  {
+   "titulo": "Diccionario de datos",
+   "url": "https://github.com/colav/impactu/tree/main/doc/datos/diccionario"
+  },
+  {
+   "titulo": "Cómo usar las descargas en Excel y Power BI",
+   "url": "https://github.com/colav/impactu/tree/main/doc/datos/guia_descargas.md"
+  },
+  {
+   "titulo": "Fuentes, cobertura y limitaciones",
+   "url": "https://github.com/colav/impactu/tree/main/doc/datos/fuentes_y_limitaciones.md"
+  },
+  {
+   "titulo": "Versiones de los datos",
+   "url": "https://github.com/colav/impactu/tree/main/doc/datos/versiones.md"
+  }
+ ],
+ "licencia": {
+  "nombre": "CC BY 4.0",
+  "url": "https://creativecommons.org/licenses/by/4.0/deed.es",
+  "atribucion": "Datos de ImpactU, CoLaV – Universidad de Antioquia, CC BY 4.0, versión de los datos {fecha_corte}",
+  "aviso_sensibles": "ImpactU no publica datos personales sensibles, como documentos de identidad o datos de contacto."
+ },
+ "descargas_completas": []
+}

@@ -1,0 +1,158 @@
+---
+title: "Datos abiertos: visor de tablas"
+description: "Consulta y descarga de las tablas de ImpactU"
+---
+
+<!-- Draft for Mintlify (D-016). Not published. -->
+
+API pública y de solo lectura sobre la copia relacional de ImpactU. No necesita autenticación. Admite 120 consultas
+por minuto por visitante, sin contar las que ya están guardadas en la cache.
+
+| Tema | Qué es |
+|---|---|
+| `productos` | Productos de investigación |
+| `personas` | Investigadores y autores |
+| `afiliaciones` | Instituciones, grupos, facultades y departamentos |
+| `fuentes` | Revistas, repositorios y otras fuentes |
+| `proyectos` | Proyectos de investigación |
+| `patentes` | Patentes y solicitudes |
+| `topicos` | Jerarquía de tópicos de OpenAlex |
+| `eventos` | Congresos, seminarios y similares. Sin filtro por año: los datos no traen la fecha |
+
+En los ejemplos, `productos` se puede cambiar por cualquiera de ellos, con las columnas que dé el catálogo.
+
+## Versión de los datos
+
+`GET /datos/version`
+
+```json
+{ "load_id": "kahi_20261207_060910", "fecha_corte": "2026-11-20", "fecha_publicacion": "2026-12-07T18:21:06Z" }
+```
+
+## Catálogo
+
+`GET /datos/catalogo` devuelve los temas, las columnas, sus etiquetas y qué filtros admiten.
+Solo se puede consultar lo que aparece ahí.
+
+## Filas
+
+`GET /datos/productos?page=1&max=20&sort=-citations_count_openalex&fields=year_published,doi`
+
+| Parámetro | Regla |
+|---|---|
+| `page`, `max` | `max` es 10, 20, 50 o 100. Se pueden recorrer hasta 100.000 filas |
+| `sort` | Hasta 3 columnas separadas por comas, entre las que el catálogo muestra o deja filtrar; `-` ordena de mayor a menor |
+| `fields` | Columnas separadas por comas. La clave y `title` vienen siempre |
+| `columna=valor` | Igualdad. Repetido significa «cualquiera de estos» (hasta 100) |
+| `columna__gte`, `columna__lte` | Rangos, en las columnas de rango |
+| `columna__contiene` | Busca un texto de 3 a 100 caracteres, sin distinguir mayúsculas (las tildes cuentan). En nombres de personas no admite números |
+| `columna__dependencias=true\|false` | Solo en las columnas que el catálogo marca con `incluir_dependencias` (hoy el filtro por afiliación de Productos). Con `true` (por defecto) el filtro acepta la afiliación elegida y las que dependen de ella (grupos, facultades, departamentos); con `false`, solo la elegida. Vale también para `csv`, `csv/estimar` y `conteos` |
+
+```json
+{ "data": [ { "title": "…", "work_id": "…", "year_published": 2020, "doi": "10.…" } ],
+  "meta": { "count": 105751, "page": 1, "max": 20, "load_id": "kahi_20261207_060910" } }
+```
+
+## Conteos
+
+`GET /datos/productos/conteos?by=year_published&is_open_access=true`
+
+```json
+{ "by": "year_published", "groups": [ { "value": 2020, "count": 181349 } ], "truncado": false }
+```
+
+Los conteos de una columna aplican todos los filtros menos los de esa misma columna, para poder cambiar la elección.
+
+Con varias columnas (hasta 6), `by=year_published,oa_status` responde
+`{ "facetas": { "year_published": { "groups": [], "truncado": false }, "oa_status": { … } } }`.
+
+Algunas columnas (por ejemplo, el tipo de una afiliación) solo sirven para filtrar y contar: no vienen en las filas.
+Sus conteos dicen cuántos registros distintos tienen cada valor.
+
+### Filtros por ubicación
+
+Productos filtra por `affiliation_id` (la afiliación de algún autor), y por `city` y `state` de la institución o grupo de
+algún autor. Personas filtra por `city` y `state` de alguna de sus afiliaciones. Cada filtro se cumple por separado:
+`city=Cali&state=Antioquia` trae también los productos con un autor en Cali y otro en Antioquia.
+
+Estas columnas no tienen conteos propios. El catálogo dice en `opciones` de dónde salen sus valores, por ejemplo
+`GET /datos/afiliaciones/conteos?by=city&country_code=CO`.
+
+## Descarga CSV
+
+`GET /datos/productos/csv?year_published__gte=1901&year_published__lte=1910`
+
+El archivo es UTF-8 y empieza con la marca BOM, para que Excel lo abra con las tildes bien. Los saltos de línea dentro
+de una celda se reemplazan por un espacio. Admite hasta el tope configurado (10.000 filas si no se cambia); si hay más,
+responde 400 con `total` y `max`. El texto que una hoja de cálculo interpretaría como fórmula lleva un apóstrofo delante.
+
+- `sep=coma` (por defecto) o `sep=punto_y_coma`: el separador de columnas. Excel con configuración regional en español
+  separa por punto y coma; con coma deja cada línea en una sola columna.
+- `tabla=<tabla>`: en lugar de las filas del tema, las filas de una de sus tablas relacionadas (las que el catálogo marca
+  `descargable: true` en `detalle`) cuyos registros cumplen los mismos filtros. La clave del registro va en la primera
+  columna, después las columnas del catálogo y las de la tabla enlazada. Por ejemplo, los autores de los productos de 2023
+  de Medellín: `GET /datos/productos/csv?city=Medellín&year_published=2023&tabla=work_authors`. Se unen con el archivo
+  del tema por esa clave (`work_id`). Una tabla que no es descargable da 400.
+
+El nombre del archivo es `impactu_<tema>_<tabla>_<filtros>_<fecha de corte>.csv` (sin `<tabla>` para el tema mismo).
+
+Antes de descargar, `GET /datos/productos/csv/estimar?<filtros>` (también con `tabla=` y `sep=`) dice cuántas filas serían
+y cuánto pesarían sin comprimir (calculado con una muestra de 200 filas):
+
+```json
+{ "total": 300085, "max": 500000, "grande": true, "bytes_estimados": 51664243, "max_bytes": 300000000 }
+```
+
+Topes: hasta 1.000.000 filas para un tema y hasta 1.000.000 para una tabla relacionada (`DATOS_CSV_MAX_ROWS` y
+`DATOS_CSV_MAX_ROWS_HIJAS`, iguales; sin un usuario aparte para descargas ninguna pasa de 1.000.000 filas, que es lo que ClickHouse deja devolver al usuario del visor), y 300 MB estimados sin comprimir para cualquier descarga (`DATOS_CSV_MAX_BYTES`). Si se pasa
+alguno, responde 400 con `total`, `max` y, si es por tamaño, `bytes_estimados` y `max_bytes`.
+
+Por encima de 10.000 filas es una **descarga grande**: llega comprimida con gzip (el navegador la descomprime solo; con
+`curl`, usar `--compressed`) y trae las mismas columnas y valores. Se atienden dos descargas grandes a la vez y una por
+visitante; si no hay cupo, responde 429 con `Retry-After`. Las tablas relacionadas de hasta 10.000 filas no ocupan cupo.
+Si algo falla a mitad de camino, la descarga queda incompleta y el navegador la marca como fallida.
+
+## Detalle
+
+`GET /datos/productos/detalle?id=<id>`
+
+Devuelve la fila y sus tablas relacionadas, las que el catálogo lista en `detalle` de cada tema. Codifica el `id`
+en la URL. De los identificadores externos de personas, proyectos y patentes solo salen las fuentes permitidas, y de las
+instituciones sale el NIT solo si tiene forma de persona jurídica.
+En los nombres de personas se omiten los números largos.
+
+## Errores
+
+```json
+{ "error": "…", "tipo": "validacion" }
+```
+
+| Estado | `tipo` | Qué hacer |
+|---|---|---|
+| 400, 404 | `validacion` | Corregir la consulta |
+| 429 | `limite` | Esperar los segundos de `Retry-After` |
+| 503 | `pesada` | Pedir menos columnas o filtrar más |
+| 500, 503 | `servidor` | Intentar más tarde |
+
+
+## Campos calculados
+
+En Afiliaciones, `fields=pertenece_a` agrega el nombre de la institución a la que pertenece una facultad, departamento
+o grupo (de sus relaciones, la que no es grupo, facultad ni departamento; si hay varias, la de más productos). Sale en
+la página y en el CSV; no se filtra ni se ordena por él.
+
+## Etiquetas de valores y vacíos
+
+Las columnas con `valores` en el catálogo (acceso abierto, «Es tesis», etc.) se filtran y se cuentan por **código**, como
+está en la base (`oa_status=closed`); el JSON devuelve el código y el CSV sale con la **etiqueta** («Cerrado»). Un código
+sin etiqueta sale tal cual (p. ej. `unknown`). `__null__` filtra los vacíos (`oa_status=__null__`) y se puede combinar
+con otros códigos. Toda faceta incluye el grupo de vacíos (`value: null`), de modo que en las columnas de un solo valor
+los grupos suman el total. Ningún tema se filtra por su clave.
+
+## Sugerencias para los buscadores
+
+`GET /datos/{tema}/sugerir?q=<texto>&variante=<i>` (solo los temas que son destino de un `selector`: afiliaciones, tópicos y
+fuentes) devuelve hasta 20 opciones `{data: [{id, etiqueta, …columnas de mostrar}]}`, ordenadas como dice el selector.
+`q` lleva entre 3 y 100 caracteres. `variante` es el índice de `selector.variantes` (en Afiliaciones: 0 instituciones,
+1 facultades, 2 departamentos, 3 grupos). Con `ids=a,b,c` (hasta 100) devuelve los nombres de IDs ya elegidos. Es una sola
+consulta, sin conteo ni paginación; lo que sale de la caché no cuenta para el límite por IP.
