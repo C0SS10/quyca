@@ -7,6 +7,7 @@ from typing import Any, Mapping, Sequence
 from clickhouse_connect.driver.exceptions import DatabaseError
 
 from quyca.clients import kahi_clickhouse
+from quyca.config import settings
 from quyca.constants.datos_catalog import ROOT_EXCLUDED_TYPES
 from quyca.validators.datos_validator import Condition, SortKey
 
@@ -14,7 +15,19 @@ CLICKHOUSE_TYPES = {"entero": "Int64", "decimal": "Float64", "fecha": "Date32", 
 MAX_DETAIL_ROWS = 10_000
 # The user of the viewer runs a few queries at a time (8 for all the visitors): a short wait usually frees a slot.
 TOO_MANY_QUERIES = "TOO_MANY_SIMULTANEOUS_QUERIES"
-RETRY_WAITS_S = (0.2, 0.5, 1.0)
+RETRY_WAITS_S = (0.2, 0.5, 1.0)  # then 1 s each time, until DATOS_COLA_ESPERA_S runs out
+
+
+def is_busy(error: BaseException) -> bool:
+    return TOO_MANY_QUERIES in str(error)
+
+
+def wait_turn(attempt: int, deadline: float) -> bool:
+    """Sleeps before the next try of a query ClickHouse refused for being busy. False if the queue time is over."""
+    if time.monotonic() >= deadline:
+        return False
+    time.sleep(min(RETRY_WAITS_S[min(attempt, len(RETRY_WAITS_S) - 1)], max(0.0, deadline - time.monotonic())))
+    return True
 
 
 def _quote(identifier: str) -> str:
@@ -22,17 +35,17 @@ def _quote(identifier: str) -> str:
 
 
 def _query(sql: str, parameters: dict[str, Any], visitor: str) -> list[dict[str, Any]]:
-    waits = iter(RETRY_WAITS_S)
+    deadline = time.monotonic() + settings.DATOS_COLA_ESPERA_S
+    attempt = 0
     while True:
         try:
             result = kahi_clickhouse.get_client().query(
                 sql, parameters=parameters, transport_settings={"X-ClickHouse-Quota": visitor}
             )
         except DatabaseError as error:
-            wait = next(waits, None) if TOO_MANY_QUERIES in str(error) else None
-            if wait is None:
+            if not is_busy(error) or not wait_turn(attempt, deadline):
                 raise
-            time.sleep(wait)
+            attempt += 1
             continue
         return [dict(zip(result.column_names, row)) for row in result.result_rows]
 
@@ -273,6 +286,29 @@ def get_groups(
     return _query(sql, parameters, visitor)
 
 
+def get_related_groups(
+    section: Mapping[str, Any],
+    table: str,
+    key: str,
+    column: str,
+    conditions: Sequence[Condition],
+    limit: int,
+    visitor: str,
+) -> list[dict]:
+    """Rows of a child table per value of a column of its parent (e.g. the year), for the parents that meet the filters."""
+    where, parameters = build_where(conditions)
+    allowed, source_parameters = build_source_filter(
+        section.get("fuentes_permitidas"), section.get("fuentes_excluidas"), section.get("patrones_permitidos"), "c."
+    )
+    sql = (
+        f"SELECT p.value AS value, count() AS count FROM {_quote(section['tabla'])} AS c "
+        f"INNER JOIN (SELECT {_quote(key)} AS k, {_quote(column)} AS value FROM {_quote(table)}{where}) AS p "
+        f"ON p.k = c.{_quote(section['por'])} WHERE 1 = 1{allowed} "
+        "GROUP BY value ORDER BY value LIMIT {row_limit:UInt32}"
+    )
+    return _query(sql, {**parameters, **source_parameters, "row_limit": limit}, visitor)
+
+
 def get_child_groups(
     table: str,
     key: str,
@@ -371,3 +407,19 @@ def get_section(
         f"ORDER BY {order} LIMIT {int(min(limit, MAX_DETAIL_ROWS))}"
     )
     return _query(sql, parameters, visitor)
+
+
+def get_section_count(
+    table: str,
+    key: str,
+    value: str,
+    visitor: str,
+    sources: Sequence[str] | None = None,
+    excluded: Sequence[str] | None = None,
+    patterns: Mapping[str, str] | None = None,
+) -> int:
+    """Rows of one detail section with the same filters as `get_section` (only asked for when the section is cut)."""
+    allowed, parameters = build_source_filter(sources, excluded, patterns)
+    parameters["id"] = value
+    sql = f"SELECT count() AS total FROM {_quote(table)} WHERE {_quote(key)} = {{id:String}}{allowed}"
+    return int(_query(sql, parameters, visitor)[0]["total"])

@@ -1,6 +1,8 @@
 """Rutas /datos con la aplicación real y un repositorio falso (sin ClickHouse)."""
 
 import gzip
+import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -25,6 +27,7 @@ class FakeKahi:
         self.calls: list[str] = []
         self.sections: dict[str, dict] = {}
         self.facet_filters: dict[str, list[str]] = {}
+        self.cut = False
         self.visitors: set[str] = set()
         self.total = 2
         self.load_id = "load-1"
@@ -61,6 +64,10 @@ class FakeKahi:
             values = {"full_name": "Ana Prueba (12345678)", "first_names": "Ana", "last_names": "Prueba"}
             return [{**{column: values.get(column) for column in columns}, key: item} for item in ids if item in IDS]
         return [{**{column: None for column in columns}, key: item} for item in ids if item in IDS]
+
+    def get_section_count(self, table: str, key: str, value: str, visitor: str, **filters: Any) -> int:
+        self._call(f"section_count:{table}", visitor)
+        return 12_345
 
     def get_titles(self, table: str, key: str, column: str, ids: list, visitor: str) -> dict:
         self._call("titles", visitor)
@@ -101,6 +108,8 @@ class FakeKahi:
         patterns: dict | None = None,
     ) -> list[dict]:
         self._call(f"section:{table}", visitor)
+        if table == "work_authors" and self.cut:
+            return [{"position": number, "full_name": "Ana", "person_id": "p", "role": None} for number in range(limit)]
         self.sections[table] = {
             "columns": columns,
             "order": order,
@@ -137,6 +146,7 @@ def kahi(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeKahi:
         "get_groups",
         "get_child_groups",
         "get_section",
+        "get_section_count",
     ):
         monkeypatch.setattr(datos_repository, name, getattr(fake, name))
     monkeypatch.setattr(settings, "KAHI_CH_HOST", "kahi.invalid")
@@ -146,6 +156,9 @@ def kahi(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeKahi:
     monkeypatch.setattr(settings, "DATOS_CSV_MAX_ROWS_HIJAS", 1_000_000)
     monkeypatch.setattr(settings, "KAHI_CH_DESCARGAS_USER", "")
     monkeypatch.setattr(settings, "DATOS_CSV_MAX_BYTES", 300_000_000)
+    monkeypatch.setattr(settings, "DATOS_COLA_ESPERA_S", 0)  # no queue unless the test asks for it
+    monkeypatch.setattr(settings, "DATOS_COLA_MAX_POR_IP", 6)
+    monkeypatch.setattr(settings, "DATOS_COLA_MAX_TOTAL", 16)
     monkeypatch.setattr(settings, "TRUSTED_PROXIES", "")
     monkeypatch.setattr(datos_rate_limiter, "DATABASE", tmp_path / "hits.sqlite3")
     datos_service.clear_cache()
@@ -222,15 +235,17 @@ def test_counts_and_truncation(client: FlaskClient, kahi: FakeKahi) -> None:
     assert body["truncado"] is True and len(body["groups"]) == datos_service.MAX_GROUPS
 
 
-def test_csv(client: FlaskClient, kahi: FakeKahi) -> None:
-    response = client.get("/datos/productos/csv?year_published__gte=2020&fields=doi")
+def test_csv(client: FlaskClient, small: dict) -> None:
+    response = client.get(
+        "/datos/productos/csv?year_published__gte=2020&fields=doi", headers={"Accept-Encoding": "identity"}
+    )
 
-    lines = response.get_data(as_text=True).splitlines()
-    assert lines[0] == "\ufeffwork_id,title,doi" and lines[1] == f"{IDS[0]},'=Título,"
-    assert len(lines) == 3
+    assert response.status_code == 200 and response.data.startswith(b"\xef\xbb\xbfwork_id,title")  # the BOM goes first
+    assert "`doi`" in small["sql"] and small["delimiter"] == ","
     assert response.headers["Content-Disposition"] == (
         "attachment; filename=impactu_productos_year_published__gte-2020_2026-11-20.csv"
     )
+    assert response.headers["X-Accel-Buffering"] == "no" and small["stream"].closed_by == "release"
 
 
 def test_csv_too_large(client: FlaskClient, kahi: FakeKahi) -> None:
@@ -268,6 +283,21 @@ def gzip_parts(*parts: bytes) -> list[bytes]:
     """What ClickHouse sends: one gzip file, in parts of any size."""
     data = gzip.compress(b"".join(parts))
     return [data[: len(data) // 2], data[len(data) // 2 :]]
+
+
+@pytest.fixture
+def small(kahi: FakeKahi, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict:
+    """A download of up to 10.000 rows: also written by a fake ClickHouse stream, without a slot."""
+    monkeypatch.setattr(datos_download_slots, "FOLDER", tmp_path)
+    state: dict = {}
+
+    def open_stream(sql: str, parameters: dict, visitor: str, delimiter: str = ",") -> FakeStream:
+        state.update(sql=sql, parameters=parameters, delimiter=delimiter)
+        state["stream"] = FakeStream(gzip_parts(b"work_id,title\r\nw1,Uno\r\n"))
+        return state["stream"]
+
+    monkeypatch.setattr(datos_download_repository, "open_stream", open_stream)
+    return state
 
 
 @pytest.fixture
@@ -312,6 +342,68 @@ def test_large_download_without_a_slot(client: FlaskClient, large: dict) -> None
     held.close()
 
 
+def test_large_download_queues_for_a_slot(client: FlaskClient, large: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Power BI opens several files at once from one IP: the one that finds no slot waits for it instead of failing."""
+    monkeypatch.setattr(settings, "DATOS_COLA_ESPERA_S", 5)
+    monkeypatch.setattr(datos_download_slots, "POLL_S", 0.01)
+    held = datos_download_slots.acquire("127.0.0.1")
+    assert held
+    threading.Timer(0.3, held.close).start()
+
+    response = client.get("/datos/productos/csv?year_published=2020", headers={"Accept-Encoding": "identity"})
+
+    assert response.status_code == 200 and response.get_data() == b"\xef\xbb\xbfabcdef"
+
+
+def test_large_download_gives_up_after_the_queue(
+    client: FlaskClient, large: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "DATOS_COLA_ESPERA_S", 1)
+    monkeypatch.setattr(datos_download_slots, "POLL_S", 0.01)
+    held = datos_download_slots.acquire("127.0.0.1")
+
+    response = client.get("/datos/productos/csv")
+
+    assert held and response.status_code == 429 and response.headers["Retry-After"] == "60"
+    held.close()
+
+
+def test_large_download_waits_when_clickhouse_is_busy(
+    client: FlaskClient, large: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = []
+
+    def open_stream(sql: str, parameters: dict, visitor: str, delimiter: str = ",") -> FakeStream:
+        calls.append(1)
+        if len(calls) <= 2:
+            raise DatabaseError("Code: 202. TOO_MANY_SIMULTANEOUS_QUERIES")
+        return large["stream"]
+
+    monkeypatch.setattr(settings, "DATOS_COLA_ESPERA_S", 30)
+    monkeypatch.setattr(datos_download_repository, "open_stream", open_stream)
+    monkeypatch.setattr(datos_repository.time, "sleep", lambda seconds: None)
+
+    response = client.get("/datos/productos/csv", headers={"Accept-Encoding": "identity"})
+
+    assert response.status_code == 200 and response.get_data() == b"\xef\xbb\xbfabcdef" and len(calls) == 3
+    assert datos_download_slots.acquire("127.0.0.1")  # the slot is free again
+
+
+def test_large_download_refused_at_once_when_the_queue_is_full(
+    client: FlaskClient, large: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "DATOS_COLA_ESPERA_S", 120)
+    monkeypatch.setattr(settings, "DATOS_COLA_MAX_POR_IP", 1)  # the running one of the IP fills it
+    held = datos_download_slots.acquire("127.0.0.1")
+
+    started = time.monotonic()
+    response = client.get("/datos/productos/csv")
+
+    assert held and response.status_code == 429 and response.headers["Retry-After"] == "60"
+    assert time.monotonic() - started < 2
+    held.close()
+
+
 @pytest.mark.parametrize("parts,status", [([], 503), (gzip_parts(b"abc")[:1], 200)])
 def test_failed_large_download_frees_its_slot(client: FlaskClient, large: dict, parts: list, status: int) -> None:
     large["stream"] = FakeStream(parts, error=DatabaseError("Code: 159. TIMEOUT_EXCEEDED"))
@@ -350,6 +442,7 @@ def test_detail_with_slashes_in_the_id(client: FlaskClient, kahi: FakeKahi) -> N
         "work_author_affiliations",
         "work_types",
         "work_topics",
+        "work_external_ids",
     }
 
 
@@ -405,15 +498,15 @@ THEMES = [theme["id"] for theme in get_catalog()["temas"]]
 
 
 @pytest.mark.parametrize("theme_id", THEMES)
-def test_every_theme_of_the_catalog(client: FlaskClient, kahi: FakeKahi, theme_id: str) -> None:
+def test_every_theme_of_the_catalog(client: FlaskClient, kahi: FakeKahi, small: dict, theme_id: str) -> None:
     theme = next(theme for theme in get_catalog()["temas"] if theme["id"] == theme_id)
 
     body = client.get(f"/datos/{theme_id}").get_json()
 
     assert all({"title", theme["clave"]} <= set(row) for row in body["data"])
     assert not any("origen" in column and column["col"] in body["data"][0] for column in theme["columnas"])
-    header = client.get(f"/datos/{theme_id}/csv?fields=title").get_data(as_text=True).splitlines()[0]
-    assert header == f"\ufeff{theme['clave']},title"
+    assert client.get(f"/datos/{theme_id}/csv?fields=title").status_code == 200
+    assert f"`{theme['clave']}`" in small["sql"]
     facets = [column["col"] for column in theme["columnas"] if column["facetas"]]
     if len(facets) > 1:
         counts = client.get(f"/datos/{theme_id}/conteos?by={','.join(facets[:6])}").get_json()
@@ -426,7 +519,7 @@ def test_every_theme_of_the_catalog(client: FlaskClient, kahi: FakeKahi, theme_i
         assert called["sources"] == section.get("fuentes_permitidas")
         assert called["excluded"] == section.get("fuentes_excluidas")
         assert called["patterns"] == section.get("patrones_permitidos")
-        assert called["limit"] == section.get("max_filas", 10_000)
+        assert called["limit"] == section.get("max_filas", datos_service.DETAIL_ROWS) + 1  # one more, to know it is cut
         assert "id_parts" not in called["columns"]
 
 
@@ -486,18 +579,16 @@ def test_location_filters_but_has_no_facet(client: FlaskClient, kahi: FakeKahi, 
     assert client.get(f"/datos/{theme_id}/conteos?by=city").status_code == 400
 
 
-def test_csv_has_bom_separator_and_no_line_breaks(
-    client: FlaskClient, kahi: FakeKahi, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(datos_repository, "get_titles", lambda *args: {IDS[0]: "Uno\r\ndos"})
-    datos_service.clear_cache()
+def test_csv_separator_and_file_name(client: FlaskClient, small: dict) -> None:
+    client.get("/datos/productos/csv?fields=doi&sep=punto_y_coma", headers={"Accept-Encoding": "identity"}).get_data()
 
-    data = client.get("/datos/productos/csv?fields=doi&sep=punto_y_coma").get_data()
-
-    assert data.startswith(b"\xef\xbb\xbfwork_id;title;doi\r\n")
-    assert data.decode("utf-8-sig").splitlines()[1] == f"{IDS[0]};Uno dos;"
+    assert small["delimiter"] == ";"
     assert client.get("/datos/productos/csv?sep=tab").status_code == 400
-    name = client.get("/datos/productos/csv?sep=punto_y_coma&year_published=2020").headers["Content-Disposition"]
+    response = client.get(
+        "/datos/productos/csv?sep=punto_y_coma&year_published=2020", headers={"Accept-Encoding": "identity"}
+    )
+    name = response.headers["Content-Disposition"]
+    response.get_data()
     assert name == "attachment; filename=impactu_productos_year_published-2020_2026-11-20.csv"
 
 
@@ -547,7 +638,7 @@ def test_large_related_table_takes_a_slot(client: FlaskClient, related: dict) ->
     held.close()
 
 
-@pytest.mark.parametrize("table", ["work_titles", "work_abstracts", "nada"])
+@pytest.mark.parametrize("table", ["work_abstracts", "nada"])
 def test_related_table_not_downloadable(client: FlaskClient, related: dict, table: str) -> None:
     for path in ("csv", "csv/estimar"):
         response = client.get(f"/datos/productos/{path}?tabla={table}")
@@ -621,3 +712,207 @@ def test_a_downloads_user_uses_the_configured_limits(
     estimate = client.get("/datos/productos/csv/estimar?tabla=work_authors").get_json()
 
     assert estimate["max"] == 5_000_000 and estimate["total"] == 3_249_281
+
+
+def test_detail_is_cut_and_not_cached(client: FlaskClient, kahi: FakeKahi) -> None:
+    kahi.cut = True
+    url = "/datos/productos/detalle"
+
+    first = client.get(url, query_string={"id": IDS[1]}).get_json()
+    client.get(url, query_string={"id": IDS[1]})
+
+    assert len(first["detalle"]["work_authors"]) == datos_service.DETAIL_ROWS
+    assert first["truncado"] == {"work_authors": {"total": 12_345, "mostradas": datos_service.DETAIL_ROWS}}
+    assert kahi.calls.count("section:work_authors") == 2  # the second call did not come from the cache
+
+
+def test_busy_clickhouse_is_a_503_with_a_short_wait(
+    client: FlaskClient, kahi: FakeKahi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def busy(*args: Any, **kwargs: Any) -> int:
+        raise DatabaseError("Code: 202. DB::Exception: Too many simultaneous queries (TOO_MANY_SIMULTANEOUS_QUERIES)")
+
+    monkeypatch.setattr(datos_repository, "get_count", busy)
+
+    response = client.get("/datos/productos?year_published=2020")
+
+    assert response.status_code == 503 and response.get_json()["tipo"] == "servidor"
+    assert response.headers["Retry-After"] == "5"
+
+
+@pytest.fixture
+def parts(kahi: FakeKahi, monkeypatch: pytest.MonkeyPatch) -> dict:
+    """/descargas: totals and rows per year of each file, from a fake ClickHouse."""
+    state: dict = {"theme_total": 300, "related_total": 3_000}
+    kahi.total = 300
+    monkeypatch.setattr(datos_repository, "get_sample_ids", lambda *args: IDS)
+    monkeypatch.setattr(datos_repository, "get_related_count", lambda *args: state["related_total"])
+    monkeypatch.setattr(
+        datos_repository,
+        "get_rows_raw",
+        lambda sql, parameters, visitor: [
+            {"work_id": "w1", "position": 0, "person_id": "p", "full_name": "Ana", "role": None}
+        ]
+        * 3,
+    )
+    state["groups"] = [
+        {"value": 2020, "count": 1_000},
+        {"value": 2021, "count": 1_000},
+        {"value": 2022, "count": 900},
+        {"value": None, "count": 100},
+    ]
+    monkeypatch.setattr(datos_repository, "get_related_groups", lambda *args: state["groups"])
+    return state
+
+
+def test_downloads_one_part_per_file(client: FlaskClient, kahi: FakeKahi, parts: dict) -> None:
+    parts["related_total"] = 3_000  # DATOS_CSV_MAX_ROWS_HIJAS is 1.000.000 here
+    body = client.get(
+        "/datos/productos/descargas?city=Medell%C3%ADn&year_published__gte=2016", headers={"Host": "api.test"}
+    ).get_json()
+
+    names = [item["tabla"] for item in body["archivos"]]
+    assert names[0] == "works" and "work_authors" in names and "work_abstracts" not in names  # only downloadable files
+    works = body["archivos"][0]
+    assert works["clave_padre"] is None and works["etiqueta"] == "Productos" and works["filas"] == 300
+    assert len(works["partes"]) == 1
+    assert (
+        works["partes"][0]["url_csv"]
+        == "http://api.test/datos/productos/csv?city=Medell%C3%ADn&year_published__gte=2016"
+    )
+    assert works["partes"][0]["url_csv_excel"].endswith("&sep=punto_y_coma")
+    authors = next(item for item in body["archivos"] if item["tabla"] == "work_authors")
+    assert authors["clave_padre"] == "work_id" and authors["partes"][0]["url_csv"].endswith("&tabla=work_authors")
+    assert {"desde": "work_authors.work_id", "hacia": "productos.work_id", "cardinalidad": "muchos-a-uno"} in body[
+        "relaciones"
+    ]
+    assert {"desde": "work_authors.person_id", "hacia": "personas.person_id", "cardinalidad": "muchos-a-uno"} in body[
+        "relaciones"
+    ]
+    assert body["fecha_corte"] == "2026-11-20" and body["licencia"]["nombre"] == "CC BY 4.0"
+    assert "Table.Combine" in body["power_query"] and "pd.concat" in body["python"]
+    assert "2026-11-20" in body["licencia"]["atribucion"]
+
+
+def test_downloads_split_by_year(
+    client: FlaskClient, kahi: FakeKahi, parts: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "DATOS_CSV_MAX_ROWS_HIJAS", 1_500)
+    parts["related_total"] = 3_000
+    body = client.get("/datos/productos/descargas?city=Cali&year_published__gte=2010&sort=-year_published").get_json()
+
+    authors = next(item for item in body["archivos"] if item["tabla"] == "work_authors")
+    assert [(p["desde"], p["hasta"], p["filas"]) for p in authors["partes"]] == [
+        (2020, 2020, 1_000),
+        (2021, 2021, 1_000),
+        (2022, 2022, 900),
+        (None, None, 100),
+    ]
+    assert sum(p["filas"] for p in authors["partes"]) == 3_000
+    assert "year_published__gte=2020&year_published__lte=2020&tabla=work_authors" in authors["partes"][0]["url_csv"]
+    assert "year_published=__null__&tabla=work_authors" in authors["partes"][-1]["url_csv"]
+    assert "sort=" not in authors["partes"][0]["url_csv"]  # sort and fields are for the file of the theme only
+    works = body["archivos"][0]
+    assert "sort=-year_published" in works["partes"][0]["url_csv"]
+
+
+def test_downloads_theme_without_year_gives_a_suggestion(
+    client: FlaskClient, kahi: FakeKahi, parts: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "DATOS_CSV_MAX_ROWS", 100)
+    kahi.total = 500
+
+    body = client.get("/datos/personas/descargas").get_json()
+
+    assert body["archivos"][0]["partes"] == [] and "agrega filtros" in body["archivos"][0]["sugerencia"]
+
+
+def test_downloads_public_url_and_invalid_parameters(
+    client: FlaskClient, kahi: FakeKahi, parts: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "DATOS_API_PUBLIC_URL", "https://api.dev.example/")
+
+    body = client.get("/datos/productos/descargas").get_json()
+
+    assert body["archivos"][0]["partes"][0]["url_csv"].startswith("https://api.dev.example/datos/productos/csv")
+    assert client.get("/datos/productos/descargas?tabla=work_authors").status_code == 400
+    assert client.get("/datos/productos/descargas?sep=coma").status_code == 400
+    assert client.get("/datos/inexistente/descargas").status_code == 400
+
+
+def test_downloads_only_the_chosen_tables(client: FlaskClient, kahi: FakeKahi, parts: dict) -> None:
+    """B47: `tablas=a,b` keeps those files, in the order of the catalog; the scripts and the URLs carry only them."""
+    body = client.get("/datos/productos/descargas?city=Cali&tablas=work_authors,works,work_authors").get_json()
+
+    assert [item["tabla"] for item in body["archivos"]] == ["works", "work_authors"]
+    assert "tablas" not in body["filtros"] and "tablas" not in body["archivos"][0]["partes"][0]["url_csv"]
+    assert "work_types" not in body["power_query"] and "work_authors" in body["power_query"]
+    assert "work_types" not in body["python"]
+    related = client.get("/datos/productos/descargas?tablas=work_types").get_json()
+    assert [item["tabla"] for item in related["archivos"]] == ["work_types"]
+    assert len(client.get("/datos/productos/descargas").get_json()["archivos"]) > 2  # without `tablas`, every file
+    assert len(client.get("/datos/productos/descargas?tablas=").get_json()["archivos"]) > 2
+    for wrong in ("tablas=persons", "tablas=work_abstracts", "tablas=work_authors&tablas=works"):
+        assert (
+            client.get("/datos/productos/descargas?" + wrong).status_code == 400
+        )  # not a file / not downloadable / repeated
+
+
+def test_downloads_are_cached(client: FlaskClient, kahi: FakeKahi, parts: dict) -> None:
+    client.get("/datos/productos/descargas?city=Cali")
+    calls = len(kahi.calls)
+
+    client.get("/datos/productos/descargas?city=Cali")
+
+    assert len(kahi.calls) == calls
+
+
+def test_interface_parameters_are_ignored(client: FlaskClient, kahi: FakeKahi, monkeypatch: pytest.MonkeyPatch) -> None:
+    """B39 (D-068): what the viewer puts in its URL only for the interface does not give 400 and is not in the cache key."""
+    monkeypatch.setattr(settings, "DATOS_UI_PARAMS", "detalle, panel")
+    first = client.get("/datos/productos?year_published=2020&max=10")
+    calls = len(kahi.calls)
+
+    second = client.get("/datos/productos?year_published=2020&max=10&detalle=w1&panel=abierto")
+
+    assert first.status_code == second.status_code == 200 and first.get_json() == second.get_json()
+    assert len(kahi.calls) == calls  # the same cache entry
+    assert client.get("/datos/productos?year_published=2020&otro=1").status_code == 400  # not a list of «anything»
+
+
+def test_interface_parameters_are_not_in_the_download_urls(client: FlaskClient, kahi: FakeKahi, parts: dict) -> None:
+    body = client.get("/datos/productos/descargas?year_published=2020&detalle=w1").get_json()
+
+    assert "detalle" not in body["archivos"][0]["partes"][0]["url_csv"] and "detalle" not in body["filtros"]
+
+
+def _keep(seen: list, item: object, result: Any) -> Any:
+    """Remember what the fake received and answer with `result` (a lambda cannot do both)."""
+    seen.append(item)
+    return result
+
+
+def test_paging_of_the_list_does_not_break_downloads(
+    client: FlaskClient, kahi: FakeKahi, parts: dict, small: dict
+) -> None:
+    """B44: the button of the viewer carries the `page` and `max` of the list; /descargas, /csv and /csv/estimar ignore them."""
+    paging = "&page=2&max=50"
+    body = client.get("/datos/productos/descargas?year_published=2020" + paging).get_json()
+
+    for name in ("page", "max"):
+        assert name not in body["filtros"] and name not in body["archivos"][0]["partes"][0]["url_csv"]
+    assert client.get("/datos/productos/csv/estimar?year_published=2020" + paging).status_code == 200
+    assert client.get("/datos/productos/csv?year_published=2020" + paging).status_code == 200
+    assert (
+        client.get("/datos/productos?year_published=2020&max=10").get_json()["meta"]["max"] == 10
+    )  # the list uses them
+
+
+def test_escaped_comma_in_a_value(client: FlaskClient, kahi: FakeKahi, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list = []
+    monkeypatch.setattr(datos_repository, "get_count", lambda table, conditions, visitor: _keep(seen, conditions, 1))
+
+    response = client.get("/datos/productos", query_string={"city": "Bogotá\\, D.C."})
+
+    assert response.status_code == 200
+    assert seen[0][0].values == ("Bogotá, D.C.",)

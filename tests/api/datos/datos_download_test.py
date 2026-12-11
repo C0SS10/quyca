@@ -4,6 +4,7 @@ import csv
 import gzip
 import io
 from pathlib import Path
+from typing import Any
 
 import pytest
 from flask.testing import FlaskClient
@@ -101,10 +102,44 @@ def test_both_routes_give_the_same_cells(client: FlaskClient, monkeypatch: pytes
     assert len(expected) > 1 and result == expected
 
 
-def _read_csv(response) -> list[list[str]]:
+def _read_csv(response: Any) -> list[list[str]]:
     data = gzip.decompress(response.data) if response.headers.get("Content-Encoding") == "gzip" else response.data
     assert data.startswith(b"\xef\xbb\xbf")
     return list(csv.reader(io.StringIO(data.decode("utf-8-sig"), newline="")))
+
+
+def _narrow(client: FlaskClient, theme: dict) -> tuple[dict, list[str]]:
+    """Filters (the key is not a filter anymore) that leave a few records of the theme, and the keys of those records."""
+    key = theme["clave"]
+    row = client.get(f"/datos/{theme['id']}?max=10").get_json()["data"][0]
+    filters: dict[str, str] = {}
+    candidates = [c for c in theme["columnas"] if "origen" not in c and row.get(c["col"]) not in (None, "", [])]
+    for column in sorted(candidates, key=lambda c: c["filtro"] != "contiene"):
+        name, value = column["col"], row[column["col"]]
+        if column["filtro"] == "contiene" and isinstance(value, str) and len(value) >= 3:
+            filters[f"{name}__contiene"] = value[:100]
+        elif column["filtro"] == "rango" and isinstance(value, (int, float, str)) and not isinstance(value, bool):
+            filters[f"{name}__gte"] = filters[f"{name}__lte"] = str(value)
+        elif column["filtro"] in ("lista", "igual") and isinstance(value, (str, int)) and not isinstance(value, bool):
+            filters[name] = str(value)
+        else:
+            continue
+        body = client.get(f"/datos/{theme['id']}", query_string={**filters, "max": 20}).get_json()
+        if 1 <= body["meta"]["count"] <= 20:
+            return filters, [item[key] for item in body["data"]]
+    if theme["id"] == "eventos":  # themes whose columns do not narrow: use a group of the child table
+        table = f"{key[: -len('_id')]}_groups"
+        sql = f"SELECT group_id FROM {table} GROUP BY group_id HAVING uniqExact({key}) BETWEEN 3 AND 20 LIMIT 1"
+        group = kahi_clickhouse.get_client().query(sql).result_rows[0][0]
+        filters = {"group_id": group}
+        body = client.get(f"/datos/{theme['id']}", query_string={**filters, "max": 20}).get_json()
+        return filters, [item[key] for item in body["data"]]
+    if any(column["col"] == "primary_topic_id" for column in theme["columnas"]):  # a topic with a few records
+        sql = f"SELECT primary_topic_id FROM {theme['tabla']} WHERE primary_topic_id != '' GROUP BY primary_topic_id HAVING count() BETWEEN 3 AND 20 LIMIT 1"
+        filters = {"primary_topic_id": kahi_clickhouse.get_client().query(sql).result_rows[0][0]}
+        body = client.get(f"/datos/{theme['id']}", query_string={**filters, "max": 20}).get_json()
+        return filters, [item[key] for item in body["data"]]
+    pytest.skip("no filter leaves a few records of this theme")
 
 
 @pytest.mark.parametrize("theme_id", [theme["id"] for theme in get_catalog()["temas"] if get_theme(theme["id"])["detalle"]])  # type: ignore[index]
@@ -112,15 +147,14 @@ def test_related_tables_have_the_rows_of_the_detail(client: FlaskClient, theme_i
     """For a few records, the file of each downloadable table has as many rows per record as the detail shows."""
     theme = get_theme(theme_id)
     assert theme
-    key = theme["clave"]
-    ids = [row[key] for row in client.get(f"/datos/{theme_id}?max=10").get_json()["data"][:3]]
-    assert len(ids) == 3
+    theme["clave"]
+    filters, ids = _narrow(client, theme)
     details = {
         item: client.get(f"/datos/{theme_id}/detalle", query_string={"id": item}).get_json()["detalle"] for item in ids
     }
     for section in theme["detalle"]:
         response = client.get(
-            f"/datos/{theme_id}/csv", query_string={key: ids, "tabla": section["tabla"], "sep": "punto_y_coma"}
+            f"/datos/{theme_id}/csv", query_string={**filters, "tabla": section["tabla"], "sep": "punto_y_coma"}
         )
         if not section.get("descargable"):
             assert response.status_code == 400

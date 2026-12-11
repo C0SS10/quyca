@@ -40,24 +40,66 @@ def test_query_waits_for_a_slot(monkeypatch: pytest.MonkeyPatch, failures: int, 
     assert client.headers == [{"X-ClickHouse-Quota": "1.2.3.4"}] * calls
 
 
-@pytest.mark.parametrize(
-    "message,calls", [("Code: 241. MEMORY_LIMIT_EXCEEDED", 1), ("TOO_MANY_SIMULTANEOUS_QUERIES", 4)]
-)
-def test_query_gives_up(monkeypatch: pytest.MonkeyPatch, message: str, calls: int) -> None:
-    client = FakeClient(99, message)
+class FakeClock:
+    """A clock that moves only when the code sleeps."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+        self.slept: list[float] = []
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.now += seconds
+
+
+def test_query_gives_up_on_another_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = FakeClient(99, "Code: 241. MEMORY_LIMIT_EXCEEDED")
     monkeypatch.setattr(kahi_clickhouse, "get_client", lambda: client)
     monkeypatch.setattr(datos_repository.time, "sleep", lambda seconds: None)
 
     with pytest.raises(DatabaseError):
         datos_repository.get_count("works", [], "1.2.3.4")
-    assert len(client.headers) == calls
+    assert len(client.headers) == 1
+
+
+def test_query_queues_until_the_wait_runs_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = FakeClock()
+    client = FakeClient(99, "TOO_MANY_SIMULTANEOUS_QUERIES")
+    monkeypatch.setattr(kahi_clickhouse, "get_client", lambda: client)
+    monkeypatch.setattr(datos_repository.time, "sleep", clock.sleep)
+    monkeypatch.setattr(datos_repository.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(datos_repository.settings, "DATOS_COLA_ESPERA_S", 10)
+
+    with pytest.raises(DatabaseError):
+        datos_repository.get_count("works", [], "1.2.3.4")
+    assert sum(clock.slept) == pytest.approx(10)
+    assert clock.slept[:4] == [0.2, 0.5, 1.0, 1.0]
+    assert len(client.headers) == len(clock.slept) + 1
+
+
+def test_query_runs_when_a_slot_frees_late(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = FakeClock()
+    client = FakeClient(12, "Code: 202. TOO_MANY_SIMULTANEOUS_QUERIES")  # more tries than the old 3 waits
+    monkeypatch.setattr(kahi_clickhouse, "get_client", lambda: client)
+    monkeypatch.setattr(datos_repository.time, "sleep", clock.sleep)
+    monkeypatch.setattr(datos_repository.time, "monotonic", clock.monotonic)
+
+    assert datos_repository.get_count("works", [], "1.2.3.4") == 7
+    assert len(client.headers) == 13
+
+
+def _keep(seen: list, item: object, result: Any) -> Any:
+    """Remember what the fake received and answer with `result` (a lambda cannot do both)."""
+    seen.append(item)
+    return result
 
 
 def test_sources_of_a_detail_section_are_parameters(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[tuple] = []
-    monkeypatch.setattr(
-        datos_repository, "_query", lambda sql, parameters, visitor: seen.append((sql, parameters)) or []
-    )
+    monkeypatch.setattr(datos_repository, "_query", lambda sql, parameters, visitor: _keep(seen, (sql, parameters), []))
 
     datos_repository.get_section("t", "k", ["source"], "1", "`source`", "v", sources=["a"], excluded=["nit"])
 
@@ -68,9 +110,7 @@ def test_sources_of_a_detail_section_are_parameters(monkeypatch: pytest.MonkeyPa
 
 def test_id_patterns_of_a_detail_section_are_parameters(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[tuple] = []
-    monkeypatch.setattr(
-        datos_repository, "_query", lambda sql, parameters, visitor: seen.append((sql, parameters)) or []
-    )
+    monkeypatch.setattr(datos_repository, "_query", lambda sql, parameters, visitor: _keep(seen, (sql, parameters), []))
     pattern = "^[89][0-9]{8}$"
 
     datos_repository.get_section("t", "k", ["id"], "1", "`id`", "v", patterns={"nit": pattern})
@@ -85,6 +125,7 @@ def test_institution_root_rule_skips_groups_faculties_and_departments() -> None:
     from quyca.repositories.datos_repository import build_root_sql
 
     theme = get_theme("afiliaciones")
+    assert theme is not None
     source = get_aliases(theme)["pertenece_a"]
 
     sql = build_root_sql(theme["tabla"], theme["clave"], source, " AND r.`affiliation_id` IN {ids:Array(String)}")
@@ -103,6 +144,7 @@ def test_large_download_joins_the_enrichment() -> None:
     from quyca.validators.datos_validator import SortKey
 
     theme = get_theme("afiliaciones")
+    assert theme is not None
     source = get_aliases(theme)["pertenece_a"]
     fields = [("affiliation_id", "id", False), ("name", "texto", False), ("pertenece_a", "texto", False)]
 
@@ -128,7 +170,9 @@ def test_suggestions_are_one_query_with_the_enrichment_joined() -> None:
     from quyca.validators import datos_validator
 
     theme = get_theme("afiliaciones")
+    assert theme is not None
     selector = get_selector("afiliaciones")
+    assert selector is not None
     conditions = datos_validator.validate_suggestion("afiliaciones", {"q": ["medicina"], "variante": ["1"]})[2][
         "conditions"
     ]

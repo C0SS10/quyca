@@ -1,0 +1,584 @@
+{
+ "catalogo_version": "1.10.1",
+ "columnas_excluidas_siempre": [
+  "id_parts"
+ ],
+ "fuentes_excluidas_siempre": [
+  "observed_orcids"
+ ],
+ "tablas_sin_aprobar": {
+  "motivo": "Solo se exportan las tablas del catálogo. work_external_ids y subject_external_ids (y otras *_external_ids que no estén en el catálogo) esperan la lista de fuentes permitidas que apruebe arquitectura (ver informe B18).",
+  "tablas": [
+   "work_external_ids",
+   "subject_external_ids"
+  ]
+ },
+ "licencia": {
+  "nombre": "CC BY 4.0",
+  "url": "https://creativecommons.org/licenses/by/4.0/deed.es",
+  "atribucion": "Datos de ImpactU, CoLaV – Universidad de Antioquia, CC BY 4.0, versión de los datos {fecha_corte}",
+  "aviso_sensibles": "ImpactU no publica datos personales sensibles, como documentos de identidad o datos de contacto."
+ },
+ "tablas": {
+  "works": {
+   "columnas": [
+    "work_id",
+    "year_published",
+    "date_published",
+    "doi",
+    "source_name",
+    "source_id",
+    "publisher_name",
+    "volume",
+    "issue",
+    "pages",
+    "book_title",
+    "is_open_access",
+    "oa_status",
+    "oa_url",
+    "author_count",
+    "citations_count_openalex",
+    "citations_count_scholar",
+    "references_count",
+    "is_thesis",
+    "apc_paid_value_usd",
+    "primary_topic_id",
+    "keywords",
+    "data_sources"
+   ],
+   "clave": "work_id",
+   "nombres_sin_numeros": []
+  },
+  "work_titles": {
+   "columnas": [
+    "work_id",
+    "title",
+    "lang",
+    "source"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "work_abstracts": {
+   "columnas": [
+    "work_id",
+    "abstract",
+    "lang"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "work_authors": {
+   "columnas": [
+    "work_id",
+    "position",
+    "full_name",
+    "person_id",
+    "role"
+   ],
+   "nombres_sin_numeros": [
+    "full_name"
+   ]
+  },
+  "work_author_affiliations": {
+   "columnas": [
+    "work_id",
+    "position",
+    "person_id",
+    "affiliation_id",
+    "affiliation_name"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "work_types": {
+   "columnas": [
+    "work_id",
+    "source",
+    "type",
+    "level"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "work_topics": {
+   "columnas": [
+    "work_id",
+    "topic_id",
+    "score",
+    "is_primary"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "person": {
+   "columnas": [
+    "person_id",
+    "full_name",
+    "first_names",
+    "last_names",
+    "sex",
+    "products_count",
+    "citations_count_openalex",
+    "citations_count_scholar",
+    "h_index",
+    "h5_index",
+    "primary_topic_id",
+    "data_sources"
+   ],
+   "clave": "person_id",
+   "nombres_sin_numeros": [
+    "full_name",
+    "first_names",
+    "last_names"
+   ]
+  },
+  "person_affiliations": {
+   "columnas": [
+    "person_id",
+    "affiliation_name",
+    "affiliation_id",
+    "position",
+    "start_date",
+    "end_date"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "person_degrees": {
+   "columnas": [
+    "person_id",
+    "degree",
+    "date",
+    "source"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "person_external_ids": {
+   "columnas": [
+    "person_id",
+    "source",
+    "id"
+   ],
+   "fuentes_permitidas": [
+    "openalex",
+    "orcid",
+    "scienti",
+    "scholar",
+    "linkedin",
+    "researchgate",
+    "scopus"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "person_topics": {
+   "columnas": [
+    "person_id",
+    "topic_id",
+    "score",
+    "is_primary"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "affiliations": {
+   "columnas": [
+    "affiliation_id",
+    "name",
+    "year_established",
+    "status",
+    "products_count",
+    "citations_count_openalex",
+    "citations_count_scholar",
+    "h_index",
+    "h5_index",
+    "abbreviations",
+    "data_sources"
+   ],
+   "clave": "affiliation_id",
+   "nombres_sin_numeros": []
+  },
+  "affiliation_names": {
+   "columnas": [
+    "affiliation_id",
+    "name",
+    "lang",
+    "source"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "affiliation_types": {
+   "columnas": [
+    "affiliation_id",
+    "source",
+    "type"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "affiliation_addresses": {
+   "columnas": [
+    "affiliation_id",
+    "city",
+    "state",
+    "country",
+    "country_code"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "affiliation_relations": {
+   "columnas": [
+    "affiliation_id",
+    "related_name",
+    "related_id"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "affiliation_external_ids": {
+   "columnas": [
+    "affiliation_id",
+    "source",
+    "id"
+   ],
+   "patrones_permitidos": {
+    "nit": "^[89][0-9]{8}(-?[0-9])?$"
+   },
+   "nombres_sin_numeros": []
+  },
+  "affiliation_external_urls": {
+   "columnas": [
+    "affiliation_id",
+    "source",
+    "url"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "sources": {
+   "columnas": [
+    "source_id",
+    "name",
+    "publisher_name",
+    "publisher_country_code",
+    "is_open_access",
+    "oa_status",
+    "is_diamond",
+    "scimago_best_quartile",
+    "apc_usd",
+    "has_waiver",
+    "products_count",
+    "citations_count_openalex",
+    "open_access_start_year",
+    "publication_time_weeks",
+    "languages",
+    "keywords",
+    "data_sources"
+   ],
+   "clave": "source_id",
+   "nombres_sin_numeros": []
+  },
+  "source_names": {
+   "columnas": [
+    "source_id",
+    "name",
+    "lang",
+    "source"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "source_external_ids": {
+   "columnas": [
+    "source_id",
+    "source",
+    "id"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "source_types": {
+   "columnas": [
+    "source_id",
+    "source",
+    "type"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "source_licenses": {
+   "columnas": [
+    "source_id",
+    "type",
+    "url"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "source_rankings": {
+   "columnas": [
+    "source_id",
+    "source",
+    "category_name",
+    "rank",
+    "from_date",
+    "to_date"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "source_external_urls": {
+   "columnas": [
+    "source_id",
+    "source",
+    "url"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "projects": {
+   "columnas": [
+    "project_id",
+    "year_init",
+    "year_end",
+    "date_init",
+    "date_end",
+    "author_count",
+    "abstract",
+    "primary_topic_id",
+    "data_sources"
+   ],
+   "clave": "project_id",
+   "nombres_sin_numeros": []
+  },
+  "project_titles": {
+   "columnas": [
+    "project_id",
+    "title",
+    "lang",
+    "source"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "project_authors": {
+   "columnas": [
+    "project_id",
+    "position",
+    "full_name",
+    "person_id",
+    "role"
+   ],
+   "nombres_sin_numeros": [
+    "full_name"
+   ]
+  },
+  "project_types": {
+   "columnas": [
+    "project_id",
+    "source",
+    "type",
+    "level"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "project_groups": {
+   "columnas": [
+    "project_id",
+    "group_id"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "project_external_ids": {
+   "columnas": [
+    "project_id",
+    "source",
+    "id"
+   ],
+   "fuentes_permitidas": [
+    "codigo",
+    "scienti",
+    "minciencias"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "project_external_urls": {
+   "columnas": [
+    "project_id",
+    "source",
+    "url"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "project_topics": {
+   "columnas": [
+    "project_id",
+    "topic_id",
+    "score",
+    "is_primary"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "patents": {
+   "columnas": [
+    "patent_id",
+    "jurisdiction",
+    "year_filed",
+    "year_published",
+    "date_filed",
+    "date_published",
+    "author_count",
+    "primary_topic_id",
+    "data_sources"
+   ],
+   "clave": "patent_id",
+   "nombres_sin_numeros": []
+  },
+  "patent_titles": {
+   "columnas": [
+    "patent_id",
+    "title",
+    "lang",
+    "source"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "patent_abstracts": {
+   "columnas": [
+    "patent_id",
+    "abstract",
+    "lang"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "patent_authors": {
+   "columnas": [
+    "patent_id",
+    "position",
+    "full_name",
+    "person_id",
+    "role"
+   ],
+   "nombres_sin_numeros": [
+    "full_name"
+   ]
+  },
+  "patent_applicants": {
+   "columnas": [
+    "patent_id",
+    "position",
+    "name",
+    "applicant_id"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "patent_types": {
+   "columnas": [
+    "patent_id",
+    "source",
+    "type",
+    "level"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "patent_groups": {
+   "columnas": [
+    "patent_id",
+    "group_id"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "patent_external_ids": {
+   "columnas": [
+    "patent_id",
+    "source",
+    "id"
+   ],
+   "fuentes_permitidas": [
+    "lens",
+    "scienti",
+    "minciencias"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "patent_external_urls": {
+   "columnas": [
+    "patent_id",
+    "source",
+    "url"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "patent_topics": {
+   "columnas": [
+    "patent_id",
+    "topic_id",
+    "score",
+    "is_primary"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "topics": {
+   "columnas": [
+    "topic_id",
+    "name",
+    "subfield_name",
+    "field_name",
+    "domain_name"
+   ],
+   "clave": "topic_id",
+   "nombres_sin_numeros": []
+  },
+  "events": {
+   "columnas": [
+    "event_id",
+    "author_count",
+    "abstract",
+    "data_sources"
+   ],
+   "clave": "event_id",
+   "nombres_sin_numeros": []
+  },
+  "event_titles": {
+   "columnas": [
+    "event_id",
+    "title",
+    "lang",
+    "source"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "event_authors": {
+   "columnas": [
+    "event_id",
+    "position",
+    "full_name",
+    "person_id",
+    "role"
+   ],
+   "nombres_sin_numeros": [
+    "full_name"
+   ]
+  },
+  "event_author_affiliations": {
+   "columnas": [
+    "event_id",
+    "position",
+    "affiliation_name",
+    "affiliation_id"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "event_types": {
+   "columnas": [
+    "event_id",
+    "source",
+    "type",
+    "level"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "event_groups": {
+   "columnas": [
+    "event_id",
+    "group_id"
+   ],
+   "nombres_sin_numeros": []
+  },
+  "event_external_ids": {
+   "columnas": [
+    "event_id",
+    "source",
+    "id"
+   ],
+   "fuentes_permitidas": [
+    "minciencias",
+    "scienti"
+   ],
+   "nombres_sin_numeros": []
+  }
+ }
+}

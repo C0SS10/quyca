@@ -10,10 +10,7 @@ from quyca.validators import datos_validator
 from quyca.validators.datos_validator import Condition
 
 
-def test_write_csv_bom_and_delimiter() -> None:
-    text = "".join(tabular_writer_exporter.write_csv([{"a": "x;y", "b": 1}], ["a", "b"], ";", bom=True))
-
-    assert text == '﻿a;b\r\n"x;y";1\r\n'
+def test_write_csv_default() -> None:
     assert "".join(tabular_writer_exporter.write_csv([{"a": 1}], ["a"])) == "a\r\n1\r\n"
 
 
@@ -31,16 +28,18 @@ def test_invalid_separator() -> None:
 
 def test_related_table_must_be_downloadable() -> None:
     theme = get_theme("productos")
+    assert theme is not None
 
     assert datos_validator.validate_related_table(theme, None) is None
-    assert datos_validator.validate_related_table(theme, "work_authors")["por"] == "work_id"
-    for name in ("work_titles", "work_abstracts", "works", "work_references"):  # not downloadable, or not a section
+    assert (datos_validator.validate_related_table(theme, "work_authors") or {})["por"] == "work_id"
+    for name in ("work_abstracts", "works", "work_references"):  # not downloadable, or not a section
         with pytest.raises(DatosException):
             datos_validator.validate_related_table(theme, name)
 
 
 def test_related_sql_key_first_linked_columns_and_rules() -> None:
     theme = get_theme("productos")
+    assert theme is not None
     section = next(item for item in theme["detalle"] if item["tabla"] == "work_topics")
     condition = Condition("year_published", "in", "entero", (2020,))
 
@@ -57,6 +56,7 @@ def test_related_sql_key_first_linked_columns_and_rules() -> None:
 
 def test_related_sql_keeps_the_source_rules_and_the_name_rule() -> None:
     theme = get_theme("personas")
+    assert theme is not None
     section = next(item for item in theme["detalle"] if item["tabla"] == "person_external_ids")
 
     sql, parameters = datos_download_repository.build_related_sql(section, "person", "person_id", [])
@@ -64,6 +64,7 @@ def test_related_sql_keeps_the_source_rules_and_the_name_rule() -> None:
     assert "c.`source` IN {sources:Array(String)}" in sql
     assert parameters["sources"] == section["fuentes_permitidas"] and "id_parts" not in sql
     theme = get_theme("productos")
+    assert theme is not None
     authors = next(item for item in theme["detalle"] if item["tabla"] == "work_authors")
     sql, _ = datos_download_repository.build_related_sql(authors, "works", "work_id", [])
     assert "long_number" in sql  # full_name goes through the long-number rule
@@ -71,7 +72,7 @@ def test_related_sql_keeps_the_source_rules_and_the_name_rule() -> None:
 
 
 def test_related_sql_sample_has_a_limit() -> None:
-    section = next(item for item in get_theme("productos")["detalle"] if item["tabla"] == "work_types")
+    section = next(item for item in (get_theme("productos") or {})["detalle"] if item["tabla"] == "work_types")
 
     sql, parameters = datos_download_repository.build_related_sql(section, "works", "work_id", [], sample=200)
 

@@ -31,3 +31,14 @@ def test_window_per_visitor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     assert limiter.get_retry_after("a", now=1010.0) == 50
     assert limiter.get_retry_after("b", now=1010.0) is None
     assert limiter.get_retry_after("a", now=1061.0) is None
+
+
+def test_suggestions_have_their_own_quota(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(limiter, "DATABASE", tmp_path / "hits.sqlite3")
+    monkeypatch.setattr(limiter, "MAX_REQUESTS", 2)
+    monkeypatch.setattr(limiter, "MAX_SUGGESTIONS", 5)
+
+    assert [limiter.get_retry_after("a", now=1000.0) for _ in range(2)] == [None, None]
+    assert limiter.get_retry_after("a", now=1000.0) is not None  # the general quota is used up
+    assert [limiter.get_retry_after("a", now=1000.0, suggest=True) for _ in range(5)] == [None] * 5
+    assert limiter.get_retry_after("a", now=1000.0, suggest=True) is not None

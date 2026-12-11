@@ -42,26 +42,26 @@ def test_page_is_sorted_by_citations_and_has_titles(client: FlaskClient) -> None
 
 def test_every_kind_of_filter(client: FlaskClient) -> None:
     url = (
-        f"{PRODUCTS}?year_published__gte=2020&year_published__lte=2020&is_open_access=true"
-        "&oa_status=gold&oa_status=diamond&data_sources=openalex&fields=year_published,is_open_access,oa_status,data_sources"
+        f"{PRODUCTS}?year_published__gte=2020&year_published__lte=2020"
+        "&oa_status=gold&oa_status=diamond&data_sources=openalex&fields=year_published,oa_status,data_sources"
     )
     body = client.get(url).get_json()
 
     assert body["data"]
     for row in body["data"]:
-        assert row["year_published"] == 2020 and row["is_open_access"] is True
+        assert row["year_published"] == 2020
         assert row["oa_status"] in ("gold", "diamond") and "openalex" in row["data_sources"]
 
 
 def test_injection_text_is_only_a_value(client: FlaskClient) -> None:
-    body = client.get(PRODUCTS, query_string={"work_id": "x') OR 1=1 --"}).get_json()
+    body = client.get(PRODUCTS, query_string={"oa_status": "x') OR 1=1 --"}).get_json()
 
     assert body == {"data": [], "meta": {**body["meta"], "count": 0}}
 
 
 def test_counts_add_up(client: FlaskClient) -> None:
     total = client.get(PRODUCTS).get_json()["meta"]["count"]
-    groups = client.get(f"{PRODUCTS}/conteos?by=is_open_access").get_json()["groups"]
+    groups = client.get(f"{PRODUCTS}/conteos?by=oa_status").get_json()["groups"]  # includes «Sin información» (None)
 
     assert sum(group["count"] for group in groups) == total
 
@@ -103,8 +103,6 @@ def test_theme_page_filters_counts_and_detail(client: FlaskClient, theme_id: str
     assert body["meta"]["count"] > 0 and len(body["data"]) == 20
     assert all(row[key] and row["title"] for row in body["data"])
     first = body["data"][0]
-    by_id = client.get(f"/datos/{theme_id}", query_string={key: first[key]}).get_json()
-    assert by_id["meta"]["count"] == 1
     facets = [column["col"] for column in theme["columnas"] if column["facetas"]]
     counts = client.get(f"/datos/{theme_id}/conteos?by={','.join(facets[:6])},{facets[0]}").get_json()
     assert all(counts["facetas"][name]["groups"] for name in facets[:6])
@@ -135,12 +133,18 @@ def test_child_table_counts_match_the_filter(client: FlaskClient, column: str) -
 
 
 def test_people_by_affiliation(client: FlaskClient) -> None:
-    rows = kahi_clickhouse.get_client().query("SELECT affiliation_id, person_id FROM person_affiliations LIMIT 1")
-    affiliation_id, person_id = rows.result_rows[0]
+    query = kahi_clickhouse.get_client().query
+    affiliation_id = query(
+        "SELECT affiliation_id FROM person_affiliations GROUP BY affiliation_id HAVING count() > 5 LIMIT 1"
+    ).result_rows[0][0]
+    expected = query(
+        "SELECT uniqExact(person_id) FROM person_affiliations WHERE affiliation_id = {a:String}",
+        parameters={"a": affiliation_id},
+    ).result_rows[0][0]
 
-    url = f"/datos/personas?affiliation_id={affiliation_id}&person_id={person_id}"
+    url = f"/datos/personas?affiliation_id={affiliation_id}&affiliation_id__dependencias=false"
 
-    assert client.get(url).get_json()["meta"]["count"] == 1
+    assert client.get(url).get_json()["meta"]["count"] == expected
 
 
 @pytest.mark.parametrize("theme_id,table", [("personas", "person"), ("patentes", "patent")])
@@ -159,15 +163,18 @@ def test_only_allowed_sources_in_external_ids(client: FlaskClient, theme_id: str
 
 
 def test_names_leave_without_long_numbers(client: FlaskClient) -> None:
-    sql = "SELECT person_id FROM person WHERE match(full_name, '(^|[^0-9])[0-9]{6,}') LIMIT 100"
+    sql = "SELECT person_id FROM person WHERE match(full_name, '(^|[^0-9])[0-9]{6,}') LIMIT 20"
     ids = [row[0] for row in kahi_clickhouse.get_client().query(sql).result_rows]
-    assert ids
+    if not ids:
+        pytest.skip(
+            "the current load has no names with a long number: nothing to check (the unit tests cover the rule)"
+        )
 
-    body = client.get("/datos/personas", query_string={"person_id": ids, "max": 100}).get_json()
+    rows = [client.get("/datos/personas/detalle", query_string={"id": item}).get_json()["data"] for item in ids]
 
     # compare without ever showing a value
-    names = [row[name] or "" for row in body["data"] for name in ("title", "full_name")]
-    assert len(body["data"]) == len(ids)
+    names = [row[name] or "" for row in rows for name in ("title", "full_name")]
+    assert len(rows) == len(ids)
     assert not any(datos_parser.LONG_NUMBER_RE.search(name) for name in names), "a name still carries a long number"
 
 
@@ -199,7 +206,8 @@ def test_only_the_nit_of_an_organization_leaves(client: FlaskClient, matches: bo
     )
     parameters = {"pattern": NIT_SECTION["patrones_permitidos"]["nit"], "matches": matches}
     ids = [row[0] for row in kahi_clickhouse.get_client().query(sql, parameters=parameters).result_rows]
-    assert ids
+    if not ids:
+        pytest.skip("the current load has no NIT of that kind: nothing to check (the unit tests cover the rule)")
 
     for affiliation_id in ids:
         detail = client.get("/datos/afiliaciones/detalle", query_string={"id": affiliation_id}).get_json()["detalle"]
@@ -234,14 +242,14 @@ def test_siiu_codes_of_a_project_are_shown(client: FlaskClient) -> None:
 
 
 def test_year_facet_keeps_every_year_while_the_others_follow_it(client: FlaskClient) -> None:
-    url = f"{PRODUCTS}/conteos?by=year_published,is_open_access"
+    url = f"{PRODUCTS}/conteos?by=year_published,oa_status"
     free = client.get(url).get_json()["facetas"]
 
     filtered = client.get(url + "&year_published=2020").get_json()["facetas"]
 
     assert filtered["year_published"] == free["year_published"]
     total = client.get(f"{PRODUCTS}?year_published=2020").get_json()["meta"]["count"]
-    assert sum(group["count"] for group in filtered["is_open_access"]["groups"]) == total
+    assert sum(group["count"] for group in filtered["oa_status"]["groups"]) == total
 
 
 @pytest.mark.parametrize(
@@ -265,7 +273,7 @@ def test_events_are_listed_by_id(client: FlaskClient) -> None:
     deep = client.get("/datos/eventos?max=100&page=501").get_json()
 
     ids = [row["event_id"] for row in first["data"]]
-    assert ids == sorted(ids) and "author_count" not in first["data"][0]
+    assert ids == sorted(ids)
     deep_ids = [row["event_id"] for row in deep["data"]]
     assert deep_ids == sorted(deep_ids) and deep_ids[0] > ids[-1]
     for url in ("/datos/eventos?sort=author_count", "/datos/eventos?author_count=1"):
@@ -297,12 +305,18 @@ def test_location_matches_the_direct_query(
 
 
 def test_products_of_an_affiliation(client: FlaskClient) -> None:
-    rows = kahi_clickhouse.get_client().query(
-        "SELECT affiliation_id, work_id FROM work_author_affiliations WHERE affiliation_id != '' LIMIT 1"
-    )
-    affiliation_id, work_id = rows.result_rows[0]
+    query = kahi_clickhouse.get_client().query
+    affiliation_id = query(
+        "SELECT affiliation_id FROM work_author_affiliations WHERE affiliation_id != '' "
+        "GROUP BY affiliation_id HAVING uniqExact(work_id) BETWEEN 5 AND 5000 LIMIT 1"
+    ).result_rows[0][0]
+    expected = query(
+        "SELECT uniqExact(work_id) FROM work_author_affiliations WHERE affiliation_id = {a:String}",
+        parameters={"a": affiliation_id},
+    ).result_rows[0][0]
 
-    url = "/datos/productos"
-    body = client.get(url, query_string={"affiliation_id": affiliation_id, "work_id": work_id}).get_json()
+    body = client.get(
+        "/datos/productos", query_string={"affiliation_id": affiliation_id, "affiliation_id__dependencias": "false"}
+    ).get_json()
 
-    assert body["meta"]["count"] == 1
+    assert body["meta"]["count"] == expected

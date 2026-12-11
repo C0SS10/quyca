@@ -4,14 +4,11 @@ from typing import Generator, Iterable
 from openpyxl import Workbook
 
 
-def write_csv(
-    rows: Iterable[dict], columns: list[str], delimiter: str = ",", bom: bool = False
-) -> Generator[str, None, None]:
-    """CSV by parts. `bom` puts the UTF-8 byte order mark first: it is how a spreadsheet knows the file is UTF-8."""
+def write_csv(rows: Iterable[dict], columns: list[str]) -> Generator[str, None, None]:
     output = StringIO(newline="")
-    writer = csv.DictWriter(output, fieldnames=columns, delimiter=delimiter)
+    writer = csv.DictWriter(output, fieldnames=columns)
     writer.writeheader()
-    yield ("\ufeff" if bom else "") + output.getvalue()
+    yield output.getvalue()
     output.seek(0)
     output.truncate(0)
 

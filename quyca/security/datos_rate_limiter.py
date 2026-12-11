@@ -11,7 +11,10 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-MAX_REQUESTS = 120
+from quyca.config import settings
+
+MAX_REQUESTS = settings.DATOS_CONSULTAS_POR_MINUTO  # general quota (DATOS_CONSULTAS_POR_MINUTO)
+MAX_SUGGESTIONS = settings.DATOS_SUGERIR_POR_MINUTO  # /sugerir has its own quota (DATOS_SUGERIR_POR_MINUTO)
 WINDOW_S = 60
 DATABASE = Path(tempfile.gettempdir()) / "quyca_datos_rate_limit.sqlite3"
 
@@ -54,9 +57,12 @@ def get_visitor_ip(remote_address: str, forwarded_for: str | None, trusted_proxi
     return visitor
 
 
-def get_retry_after(visitor: str, now: float | None = None) -> int | None:
-    """Counts a request. None if it fits in the window; otherwise the seconds to wait."""
+def get_retry_after(visitor: str, now: float | None = None, suggest: bool = False) -> int | None:
+    """Counts a request. None if it fits in the window; otherwise the seconds to wait. The suggestions of the selectors
+    are counted apart (own quota), so typing in a selector does not use up the general one."""
     now = time.time() if now is None else now
+    limit = MAX_SUGGESTIONS if suggest else MAX_REQUESTS
+    visitor = f"sugerir:{visitor}" if suggest else visitor
     with closing(sqlite3.connect(DATABASE, timeout=2, isolation_level=None)) as connection:
         connection.execute("CREATE TABLE IF NOT EXISTS hits (visitor TEXT NOT NULL, at REAL NOT NULL)")
         connection.execute("CREATE INDEX IF NOT EXISTS hits_visitor ON hits (visitor, at)")
@@ -65,7 +71,7 @@ def get_retry_after(visitor: str, now: float | None = None) -> int | None:
         count, oldest = connection.execute(
             "SELECT count(*), min(at) FROM hits WHERE visitor = ?", (visitor,)
         ).fetchone()
-        if count < MAX_REQUESTS:
+        if count < limit:
             connection.execute("INSERT INTO hits VALUES (?, ?)", (visitor, now))
         connection.execute("COMMIT")
-    return None if count < MAX_REQUESTS else max(1, math.ceil(oldest + WINDOW_S - now))
+    return None if count < limit else max(1, math.ceil(oldest + WINDOW_S - now))

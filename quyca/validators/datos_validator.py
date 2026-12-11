@@ -129,7 +129,8 @@ def validate_filters(theme: dict[str, Any], args: Mapping[str, list[str]], reser
     for name in sorted(args):
         if name in reserved or name.endswith("__dependencias"):
             continue
-        values = [value for value in args[name] if value != ""]
+        # The viewer writes a comma inside a value as `\\,` (its lists are separated by commas).
+        values = [value.replace("\\,", ",") for value in args[name] if value != ""]
         column_name, _, suffix = name.partition("__")
         column = columns.get(column_name)
         if column is None or column["filtro"] == "ninguno" or suffix not in ("", "gte", "lte", "contiene", "no"):
@@ -162,7 +163,10 @@ def validate_filters(theme: dict[str, Any], args: Mapping[str, list[str]], reser
             continue
         if len(values) > (1 if suffix in ("gte", "lte") else MAX_VALUES):
             raise invalid(f"Demasiados valores para '{name}'.")
-        with_null = "valores" in column and NULL_CODE in values and suffix in ("", "no")
+        # `__null__` also works on the range columns (the records without a value, e.g. without year).
+        with_null = (
+            ("valores" in column or column["filtro"] == "rango") and NULL_CODE in values and suffix in ("", "no")
+        )
         if with_null:
             values = [value for value in values if value != NULL_CODE]
         parsed = [validate_value(value, column_name, column_type) for value in values]
@@ -289,6 +293,21 @@ def validate_related_table(theme: dict[str, Any], table: str | None) -> dict[str
     if section is None:
         raise invalid("Esa tabla no se puede descargar.")
     return section
+
+
+def validate_download_tables(theme: dict[str, Any], raw: str | None) -> list[str] | None:
+    """The files of the page of downloads the visitor wants (`tablas=a,b`): the table of the theme or a downloadable table
+    of its detail. None (not given or empty) is every file."""
+    if raw is None or raw.strip() == "":
+        return None
+    names = [name.strip() for name in raw.split(",") if name.strip()]
+    available = [theme["tabla"], *(item["tabla"] for item in theme["detalle"] if item.get("descargable"))]
+    if len(names) > len(available):
+        raise invalid("Hay demasiadas tablas en 'tablas'.")
+    unknown = [name for name in names if name not in available]
+    if unknown:
+        raise invalid(f"Tabla no disponible para descargar: '{unknown[0][:60]}'.")
+    return [name for name in available if name in names]  # in the order of the catalog, without repeats
 
 
 def validate_id(record_id: str | None) -> str:

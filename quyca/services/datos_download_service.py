@@ -9,8 +9,9 @@ from sentry_sdk import capture_exception
 from urllib3 import HTTPResponse
 
 from quyca.constants.datos_catalog import PERSON_NAME_COLUMNS, get_aliases, get_labels, get_row_columns
+from quyca.config import settings
 from quyca.exceptions import DatosException
-from quyca.repositories import datos_download_repository
+from quyca.repositories import datos_download_repository, datos_repository
 from quyca.security import datos_download_slots
 from quyca.validators.datos_validator import Condition, SortKey
 
@@ -121,21 +122,33 @@ def _open(
 ) -> Download:
     slot = None
     if use_slot:
-        slot = datos_download_slots.acquire(visitor)
+        slot = datos_download_slots.acquire(
+            visitor, settings.DATOS_COLA_ESPERA_S, settings.DATOS_COLA_MAX_POR_IP, settings.DATOS_COLA_MAX_TOTAL
+        )
         if slot is None:
             raise DatosException(BUSY_MESSAGE, "limite", 429, retry_after=RETRY_AFTER_S)
     download = None
-    try:
-        stream = datos_download_repository.open_stream(sql, parameters, visitor, delimiter)
-        download = Download(stream, slot, record, compressed)
-        download.read_first()
-    except BaseException:
-        if download:
-            download.close()
-        elif slot:
-            slot.close()
-        raise
-    return download
+    deadline = time.monotonic() + settings.DATOS_COLA_ESPERA_S
+    attempt = 0
+    while True:
+        try:
+            stream = datos_download_repository.open_stream(sql, parameters, visitor, delimiter)
+            download = Download(stream, slot, record, compressed)
+            download.read_first()
+            return download
+        except BaseException as error:
+            # ClickHouse is full of queries (the user has a few at once): the download waits its turn, with its slot.
+            if datos_repository.is_busy(error) and datos_repository.wait_turn(attempt, deadline):
+                if download:
+                    download.stream.close()
+                    download = None
+                attempt += 1
+                continue
+            if download:
+                download.close()
+            elif slot:
+                slot.close()
+            raise
 
 
 def start(
@@ -148,8 +161,9 @@ def start(
     visitor: str,
     compressed: bool,
     delimiter: str = ",",
+    use_slot: bool = True,
 ) -> Download:
-    """The CSV of the theme itself, for the downloads above DATOS_CSV_GRANDE_DESDE rows (they take a slot)."""
+    """The CSV of the theme itself. Up to DATOS_CSV_GRANDE_DESDE rows it takes no slot."""
     columns = get_row_columns(theme)
     aliases = get_aliases(theme)
     labels = get_labels(theme)
@@ -168,7 +182,7 @@ def start(
         labels,
     )
     record = {"ip": visitor, "theme": theme["id"], "filters": repr(dict(args))[:500], "rows": total}
-    return _open(sql, parameters, record, visitor, compressed, delimiter, use_slot=True)
+    return _open(sql, parameters, record, visitor, compressed, delimiter, use_slot)
 
 
 def start_related(
