@@ -3,7 +3,7 @@ from typing import Generator
 from quyca.exceptions import InvalidParamException
 from quyca.files import tabular_writer_exporter
 from quyca.models.base_model import QueryParams
-from quyca.repositories import apc_repository, base_repository
+from quyca.repositories import affiliation_repository, apc_repository, base_repository
 from quyca.validators import search_validator
 
 # Without keywords the search would export the whole works collection, so it is paginated and capped.
@@ -29,7 +29,7 @@ def get_apc_csv_by_person(person_id: str) -> Generator[str, None, None]:
 
 
 def get_apc_csv_by_affiliation(affiliation_id: str) -> Generator[str, None, None]:
-    return _get_apc_csv([{"$match": {"authors.affiliations.id": affiliation_id}}])
+    return _get_apc_csv([{"$match": affiliation_repository.build_works_affiliation_match(affiliation_id)}])
 
 
 def _get_apc_csv(match_stages: list[dict]) -> Generator[str, None, None]:
